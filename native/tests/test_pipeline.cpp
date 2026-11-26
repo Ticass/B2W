@@ -396,4 +396,30 @@ TEST_CASE("A map's script menu runs its compiled scripts and keys")
     CHECK(table.find("n:1") != std::string::npos);
     CHECK(table.find("n:0") != std::string::npos); // the item without "visible 1"
     std::filesystem::remove_all(project);
+
+    // a bank menu opens its pages from an item action and a key handler
+    auto bank = menu;
+    bank["items"][0]["action"] = "\"open\" \"bank_deposit\" ";
+    bank["onKey"] = Json::array({{{"key", 119}, {"action", "\"open\" \"bank_withdraw\" "}}});
+    CHECK(pipeline::MenuReferences(pipeline::CompiledMenuSource("bank", bank)) == std::set<std::string>{"bank_deposit", "bank_withdraw"});
+
+    // T6 string tables know no CSV quoting: a comma in an item's text is escaped, not quoted
+    bank["items"][0]["text"] = "Press 'Deposit' to add points, or 'Withdraw' (100%)";
+    // T4 reads each command's own arguments: no ";" is needed between them
+    bank["onESC"] = "\"scriptMenuResponse\" \"esc\" \"close\" self ";
+    const auto banked = pipeline::StageWawMenus(project, {}, "test", {{"bank", pipeline::CompiledMenuSource("bank", bank)}});
+    REQUIRE(!banked.result.is_null());
+    const auto bankTable = files::ReadText(project / "zm/waw_menus.csv");
+    CHECK(bankTable.find("Press 'Deposit' to add points%2C or 'Withdraw' (100%25)") != std::string::npos);
+    CHECK(bankTable.find('"') == std::string::npos);
+    CHECK(bankTable.find("scriptMenuResponse esc;close self") != std::string::npos);
+    std::filesystem::remove_all(project);
+
+    // WaW opens only precached script menus: a precached name counts when openMenu's argument is built at run time
+    const auto scripts = project / "maps/mp/waw";
+    std::filesystem::create_directories(scripts);
+    files::WriteText(scripts / "bank.gsc", "init()\n{\n    precacheMenu( \"Trem_Bank_Mouse\" );\n    game[\"music\"] = \"tom\";\n    PrecacheMenu( game[\"music\"] );\n}\n"
+                                           "use( player )\n{\n    player openMenu( \"trem_bank_\" + level.bank[\"menu_type\"] );\n}\n");
+    CHECK(pipeline::ScriptOpenedMenus(project) == std::set<std::string>{"trem_bank_mouse", "tom"});
+    std::filesystem::remove_all(project);
 }

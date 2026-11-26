@@ -4,6 +4,7 @@
 #include "core/files.h"
 #include "core/regex.h"
 #include "hud_menus.h"
+#include "ingame_menus.h"
 #include "modutil.h"
 #include "oat/waw_menus.h"
 #include "source_zones.h"
@@ -46,14 +47,44 @@ namespace w2b::pipeline
             return out;
         }
 
-        // the compiler keeps a script as its tokens: quoted strings, words and ";" between the commands
+        // T4 Item_RunScript (t4sp commandList at 0x839C80): each handler reads its own arguments
+        // (scriptmenuresponse 0x5C1E30 one, setLocalVarInt 0x5C1510 two), so the next token
+        // starts the next command and ";" between them is optional
+        // ("scriptMenuResponse "esc" close self" is two commands)
+        int Arity(const std::string& head)
+        {
+            static const std::map<std::string, int> ARITY{
+                {"fadein", 1},           {"fadeout", 1},          {"show", 1},          {"hide", 1},       {"showmenu", 1},
+                {"hidemenu", 1},         {"open", 1},             {"close", 1},         {"ingameopen", 1}, {"ingameclose", 1},
+                {"setbackground", 1},    {"setfocus", 1},         {"setfocusbydvar", 1}, {"exec", 1},      {"execnow", 1},
+                {"play", 1},             {"playlooped", 1},       {"scriptmenuresponse", 1}, {"closeforallplayers", 1},
+                {"setdvar", 2},          {"setlocalvarint", 2},   {"setlocalvarstring", 2}, {"setlocalvarbool", 2},
+                {"setlocalvarfloat", 2}};
+            std::string key = head;
+            if (key.size() >= 2 && key.front() == '"' && key.back() == '"')
+                key = key.substr(1, key.size() - 2);
+            const auto found = ARITY.find(mod::Lower(key));
+            return found == ARITY.end() ? -1 : found->second;
+        }
+
+        // the compiler keeps a script as its tokens: quoted strings, words and (usually) ";" between the commands
         Json Commands(const std::string& script)
         {
             Json commands = Json::array(), command = Json::array();
             const auto end = [&]
             {
-                if (!command.empty())
-                    commands.push_back(command);
+                // split a run of commands T4 reads by their argument counts
+                std::size_t at = 0;
+                while (at < command.size())
+                {
+                    const int arity = Arity(command[at].get<std::string>());
+                    const std::size_t stop = arity < 0 ? command.size() : std::min(command.size(), at + 1 + static_cast<std::size_t>(arity));
+                    Json part = Json::array();
+                    for (auto k = at; k < stop; k++)
+                        part.push_back(command[k]);
+                    commands.push_back(part);
+                    at = stop;
+                }
                 command = Json::array();
             };
             for (std::size_t i = 0; i < script.size();)
@@ -199,8 +230,11 @@ namespace w2b::pipeline
 
     std::set<std::string> ScriptOpenedMenus(const fs::path& project)
     {
-        static const regex::Regex open("openmenu(?:nomouse)?\\s*\\(\\s*\"([^\"]+)\"", regex::IGNORECASE);
-        static const regex::Regex openGame("openmenu(?:nomouse)?\\s*\\(\\s*game\\s*\\[\\s*\"([^\"]+)\"", regex::IGNORECASE);
+        // WaW opens only precached script menus, so a precached name counts even when the script
+        // builds the openMenu argument at run time (openMenu( "trem_bank_" + level.bank["menu_type"] ))
+        // the whole argument is the literal: "trem_bank_" + ... is not a menu name
+        static const regex::Regex open("(?:openmenu(?:nomouse)?|precachemenu)\\s*\\(\\s*\"([^\"]+)\"\\s*\\)", regex::IGNORECASE);
+        static const regex::Regex openGame("(?:openmenu(?:nomouse)?|precachemenu)\\s*\\(\\s*game\\s*\\[\\s*\"([^\"]+)\"\\s*\\]\\s*\\)", regex::IGNORECASE);
         static const regex::Regex setGame("game\\s*\\[\\s*\"([^\"]+)\"\\s*\\]\\s*=\\s*\"([^\"]+)\"", regex::IGNORECASE);
         std::set<std::string> menus, keys;
         std::map<std::string, std::string> game;
@@ -274,19 +308,28 @@ namespace w2b::pipeline
         auto zones = SourceZones(mapRoots);
         // the mod's own zone is loaded over the map's
         std::ranges::stable_partition(zones, [](const fs::path& zone) { return mod::Lower(files::Utf8(zone.filename())) == "mod.ff"; });
+        std::map<std::string, Json> defined; // the first zone that defines a menu wins
         for (const auto& zone : zones)
         {
-            const auto all = Json::parse(oat::ReadMenus({zone, {}})); // a local: items() of a temporary dangles
-            for (const auto& [name, menu] : all.items())
-            {
-                const auto key = mod::Lower(name);
-                if (!opened.contains(key) || out.menus.contains(key))
-                    continue;
-                std::vector<std::string> problems;
-                out.menus[key] = MenuSource(key, menu, problems);
-                for (const auto& problem : problems)
-                    out.warnings.push_back("SCRIPT_MENU " + problem);
-            }
+            auto all = Json::parse(oat::ReadMenus({zone, {}})); // a local: items() of a temporary dangles
+            for (auto& [name, menu] : all.items())
+                defined.try_emplace(mod::Lower(name), std::move(menu));
+        }
+        // the opened menus and every menu they open in turn (a bank's deposit page)
+        std::vector<std::string> todo(opened.begin(), opened.end());
+        while (!todo.empty())
+        {
+            const auto key = todo.back();
+            todo.pop_back();
+            const auto found = defined.find(key);
+            if (found == defined.end() || out.menus.contains(key))
+                continue;
+            std::vector<std::string> problems;
+            out.menus[key] = MenuSource(key, found->second, problems);
+            for (const auto& problem : problems)
+                out.warnings.push_back("SCRIPT_MENU " + problem);
+            for (const auto& next : MenuReferences(out.menus[key]))
+                todo.push_back(next);
         }
         return out;
     }

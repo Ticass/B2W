@@ -408,12 +408,12 @@ local function readItem(menuName, index)
     local key = "item:" .. menuName .. ":" .. index
     local function col(name) return UIExpression.TableLookup(nil, TABLE, 0, key, ITEM[name]) or "" end
     local d = {
-        rect = numbers(col("rect")), style = tonumber(col("style")) or 0, background = col("background"),
-        forecolor = numbers(col("forecolor")), backcolor = numbers(col("backcolor")), text = col("text"),
+        rect = numbers(col("rect")), style = tonumber(col("style")) or 0, background = unescape(col("background")),
+        forecolor = numbers(col("forecolor")), backcolor = numbers(col("backcolor")), text = unescape(col("text")),
         textfont = tonumber(col("textfont")) or 0, textscale = tonumber(col("textscale")) or 0.55,
         textstyle = tonumber(col("textstyle")) or 0, textalign = tonumber(col("textalign")) or 0,
         textalignx = tonumber(col("textalignx")) or 0, textaligny = tonumber(col("textaligny")) or 0,
-        visible = col("visible"), type = tonumber(col("type")) or 0, name = string.lower(col("name")),
+        visible = col("visible"), type = tonumber(col("type")) or 0, name = string.lower(unescape(col("name"))),
         onfocus = col("onfocus"), leavefocus = col("leavefocus"), action = col("action"),
         decoration = col("decoration") == "1", origin = numbers(col("origin")), autowrapped = col("autowrapped") == "1",
         exp = {}, keys = keyScripts(col("keys")),

@@ -1283,10 +1283,14 @@ namespace w2b::pipeline
                     for (const auto& command : d[key])
                         if (!command.empty() && command.size() > 1)
                         {
-                            const auto head = LowerU(command[0].get<std::string>());
+                            const auto head = LowerU(StripQuotes(command[0].get<std::string>())); // compiled scripts keep the quotes
                             if (head == "open" || head == "showmenu")
                                 out.insert(LowerU(StripQuotes(command[1].get<std::string>())));
                         }
+            if (d.contains("keys") && d["keys"].is_array())
+                for (const auto& handler : d["keys"])
+                    if (handler.is_object() && handler.contains("commands"))
+                        References(Json{{"onopen", handler["commands"]}}, out);
             if (d.contains("items"))
                 for (const auto& item : d["items"])
                     References(item, out);
@@ -1480,6 +1484,22 @@ namespace w2b::pipeline
                                             "textalignx", "textaligny", "type",       "ownerdraw", "blurworld", "fullscreen"};
         const std::set<std::string> VECTORS{"rect", "forecolor", "backcolor", "bordercolor", "focuscolor", "origin"};
 
+        // "%XX" for the bytes a string table cell cannot hold (waw_menu.lua unescape)
+        std::string CellText(const std::string& text)
+        {
+            std::string out;
+            for (const char c : text)
+                if (c == '%' || c == ',' || c == '"' || c == '\n' || c == '\r')
+                {
+                    char hex[8];
+                    std::snprintf(hex, sizeof hex, "%%%02X", static_cast<unsigned char>(c));
+                    out += hex;
+                }
+                else
+                    out += c;
+            return out;
+        }
+
         std::string Value(const Json& item, const std::string& key)
         {
             const bool has = item.contains(key);
@@ -1533,7 +1553,11 @@ namespace w2b::pipeline
                 text += (first ? "" : " ") + StripQuotes(t.get<std::string>());
                 first = false;
             }
-            return NUMBERS.count(key) && !text.empty() ? NumText(NumberOf(text)) : text;
+            if (NUMBERS.count(key))
+                return text.empty() ? text : NumText(NumberOf(text));
+            // T6 string tables split at every comma and know no CSV quoting: a comma in an item's
+            // text shifted the row's later columns. waw_menu.lua unescapes these cells.
+            return CellText(text);
         }
 
         CsvRows Encode(const std::map<std::string, Json>& menus, const std::vector<std::string>& names, const std::map<std::string, std::string>& context)
@@ -1630,6 +1654,13 @@ namespace w2b::pipeline
             return Json{{"materials", std::vector<std::string>(materials.begin(), materials.end())}, {"strings", stringsJson}, {"literal_text", literalJson}};
         }
     } // namespace
+
+    std::set<std::string> MenuReferences(const Json& menu)
+    {
+        std::set<std::string> out;
+        References(menu, out);
+        return out;
+    }
 
     MenuStage StageWawMenus(const fs::path& project, const std::vector<fs::path>& rawRoots, const std::string& mapname,
                             const std::map<std::string, Json>& scriptMenus)

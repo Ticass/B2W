@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,9 @@ namespace w2b::pipeline
         util::Json result;                  // content_source/waw_menu.json, as written
         std::optional<std::string> error; // the pause menu's WaW sources are missing or incomplete
     };
+
+    // the menus a parsed menu source opens (open / showmenu in its scripts, items and key handlers)
+    std::set<std::string> MenuReferences(const util::Json& menu);
 
     // scriptMenus: the map's own menus its scripts open (script_menus.h), encoded beside the pause menu;
     // with them the result stands even when the pause menu's sources are missing (error says so)
