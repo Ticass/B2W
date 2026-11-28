@@ -14,6 +14,7 @@
 #include "gsc/port/zombiebehavior.h"
 #include "gsc/tokens.h"
 #include "models/models.h"
+#include "physics/physics.h"
 #include "visions/visions.h"
 #include "weapons/skeleton.h"
 #include "weapons/weapon.h"
@@ -507,5 +508,20 @@ TEST_CASE("A map's script menu runs its compiled scripts and keys")
     files::WriteText(scripts / "bank.gsc", "init()\n{\n    precacheMenu( \"Trem_Bank_Mouse\" );\n    game[\"music\"] = \"tom\";\n    PrecacheMenu( game[\"music\"] );\n}\n"
                                            "use( player )\n{\n    player openMenu( \"trem_bank_\" + level.bank[\"menu_type\"] );\n}\n");
     CHECK(pipeline::ScriptOpenedMenus(project) == std::set<std::string>{"trem_bank_mouse", "tom"});
+    std::filesystem::remove_all(project);
+}
+
+TEST_CASE("an empty WaW dynent constraint slot becomes T6's 511, never an index", "[physics]")
+{
+    using namespace w2b;
+    using Json = util::Json;
+    const auto project = std::filesystem::temp_directory_path() / ("w2b-dynents-" + std::to_string(std::random_device{}()));
+    const Json entry{{"xModel", "clutter_peleliu_bucket"}, {"type", 1}, {"flags", 512}, {"physConstraints", {255, 3, 255, 255}},
+                     {"destroyFx", nullptr}, {"quat", {0, 0, 0, 1}}, {"origin", {0, 0, 0}}, {"physPreset", nullptr},
+                     {"health", 0}, {"contents", 1}, {"targetname", ""}};
+    physics::WriteDynents(project, Json::array({entry}), Json::object(), "");
+    const auto written = Json::parse(files::ReadText(project / "BSP/dynents.json"));
+    // T6 walks a dynent's slots until 511; -1 indexed the constraint table and crashed on an explosion
+    CHECK(written["dynents"][0]["physConstraints"] == Json::array({511, 3, 511, 511}));
     std::filesystem::remove_all(project);
 }

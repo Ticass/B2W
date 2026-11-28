@@ -14,6 +14,8 @@ namespace w2b::physics
         constexpr auto Clutter = 1;
         constexpr auto Destructible = 2;
         constexpr auto SpawnBody = 1;
+        constexpr auto WawNoConstraint = 255;
+        constexpr auto T6NoConstraint = 511;
 
         void Validate(const Json& entity, std::size_t index)
         {
@@ -100,10 +102,13 @@ namespace w2b::physics
             // The T6 client needs converted model collision geometry to create a spawn body.
             if ((flags & SpawnBody) != 0)
                 resting.push_back(model);
+            // WaW marks an empty slot 255 (unsigned char); T6 reads int16 slots until 511 (sub_6D4870),
+            // and any other value indexes its constraint table: -1 read before it and crashed on
+            // the first explosion that woke the dynent.
             auto constraints = entity.at("physConstraints");
             for (auto& index : constraints)
-                if (index == 255)
-                    index = -1;
+                if (index == WawNoConstraint)
+                    index = T6NoConstraint;
             const auto& effect = entity.at("destroyFx");
             const auto destroyFx = effect.is_null() || effect.get_ref<const std::string&>().empty()
                 ? std::string{} : std::string(effectPrefix) + effect.get_ref<const std::string&>();
