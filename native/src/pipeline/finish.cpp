@@ -12,6 +12,7 @@
 #include "gsc/port/api.h"
 #include "gsc/port/generators.h"
 #include "gsc/port/staging.h"
+#include "launcher/diagnostics.h"
 
 #include <windows.h>
 
@@ -540,6 +541,8 @@ namespace w2b::pipeline
         mod["name"] = metadata.contains("title") ? metadata["title"] : util::Json(project + " (B2W)");
         mod["description"] = metadata.contains("description") ? metadata["description"] : util::Json(project + ": World at War custom map converted by waw2bo2");
         mod["version"] = W2B_VERSION;
+        // which converter build made this map: a mod folder people send names it
+        mod["build"] = launcher::BuildLabel();
         files::WriteText(dest / "mod.json", util::JsonDumps(mod, 2) + "\n");
         return dest;
     }

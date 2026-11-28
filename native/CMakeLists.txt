@@ -210,9 +210,16 @@ target_link_libraries(w2b_gscport PUBLIC w2b_gsc w2b_mapentity)
 # the converter version (VERSION at the repository root)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" W2B_VERSION LIMIT_COUNT 1)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION")
+# which build this is (Test build #212, Nightly 2026-11-27, Stable 0.2.16): set by CI, empty for a local build.
+# Written to a header: CMake drops a compile definition holding '#' ("Test build #214" never reached the code).
+string(REPLACE "\\" "\\\\" W2B_BUILD_LABEL_C "$ENV{W2B_BUILD_LABEL}")
+string(REPLACE "\"" "\\\"" W2B_BUILD_LABEL_C "${W2B_BUILD_LABEL_C}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/w2b_build_label.h"
+     CONTENT "#pragma once\n#define W2B_BUILD_LABEL \"@W2B_BUILD_LABEL_C@\"\n" @ONLY)
 add_library(w2b_launcher STATIC src/launcher/settings.cpp src/launcher/images.cpp src/launcher/build.cpp src/launcher/diagnostics.cpp)
 target_link_libraries(w2b_launcher PUBLIC w2b_core)
 target_compile_definitions(w2b_launcher PRIVATE W2B_VERSION="${W2B_VERSION}")
+target_include_directories(w2b_launcher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 # the desktop launcher: Dear ImGui on Direct3D 11 (vendor/imgui, MIT)
 set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/imgui")
@@ -226,7 +233,6 @@ target_link_libraries(B2W PRIVATE w2b_launcher w2b_imgui d3d11 dxgi d3dcompiler 
 add_library(w2b_extract STATIC src/extract/cache.cpp src/extract/stock.cpp src/extract/stockwaw.cpp src/extract/wawsource.cpp src/extract/unlinker.cpp
     src/extract/material_sources.cpp)
 target_link_libraries(w2b_extract PUBLIC w2b_core w2b_materials w2b_shaders PRIVATE w2b_oat)
-
 add_library(w2b_strings STATIC src/strings/localization.cpp)
 target_link_libraries(w2b_strings PUBLIC w2b_core w2b_gsc w2b_weapons w2b_extract)
 

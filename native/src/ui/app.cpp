@@ -27,13 +27,13 @@ namespace w2b::ui
     App::App(Gpu& gpu, const HWND window, std::optional<fs::path> path)
         : gpu(gpu), window(window), settingsPath(std::move(path)), settings(l::Discover(l::Settings::Load(settingsPath)))
     {
-        // Refresh source files, Resume and BO2 stock perks are not offered:
-        // a value an older launcher saved must not keep applying unseen.
+        // Resume and BO2 stock perks are not offered: a value an older launcher saved must not keep
+        // applying unseen. Cold rebuild is offered but starts unticked: builds are warm by default.
         settings.redump = settings.resume = settings.bo2_stock_perks = false;
         Refresh();
         if (!settings.fastfile.empty())
             status = "Map selected. Click Build Map when setup is ready.";
-        Log("B2W Mod Tools ready. Choose your source map, then click Build Map.", Tag::Info);
+        Log("B2W Mod Tools ready (" + l::BuildLabel() + "). Choose your source map, then click Build Map.", Tag::Info);
         LoadReport();
     }
 
@@ -184,10 +184,24 @@ namespace w2b::ui
         if (!settings.fastfile.empty() && l::MapZone(l::Path(settings.fastfile)) != l::Path(settings.fastfile))
             settings.fastfile = l::Utf8(l::MapZone(l::Path(settings.fastfile)));
         Save();
+        auto snapshot = settings;
+        // a warm rebuild reuses the map's extracted files; when an older converter build extracted them, offer
+        // to refresh them first so this build's fixes reach the map
+        if (!snapshot.redump)
+            if (const auto older = l::OlderMapCache(snapshot); !older.empty())
+            {
+                std::string names;
+                for (const auto& by : older)
+                    names += (names.empty() ? "" : ", ") + by;
+                snapshot.redump = shell::AskYesNo(
+                    window, "Refresh this map's cache?",
+                    "This map's extracted source files come from " + names + ", and this is " + l::BuildLabel() +
+                        ".\n\nA cold rebuild extracts them again so the map gets this build's fixes (a minute or two longer).\n\n"
+                        "Yes: cold rebuild.\nNo: warm rebuild with the cached files.");
+            }
         warnings = errors = 0;
         currentStep = -1;
-        Log("\nBuilding " + settings.project + " from " + settings.fastfile, Tag::Info);
-        const auto snapshot = settings;
+        Log(std::string(snapshot.redump ? "\nCold rebuilding " : "\nBuilding ") + settings.project + " from " + settings.fastfile, Tag::Info);
         Start("build", [snapshot](l::ProcessRunner& r) { return l::PerformBuild(snapshot, r); });
     }
 
@@ -251,6 +265,7 @@ namespace w2b::ui
         started = std::chrono::steady_clock::now();
         activeSettings = settings;
         diagnosticsPath.clear();
+        failureError.clear();
         runner = std::make_unique<l::ProcessRunner>(
             [this](const std::string& line)
             {
@@ -350,7 +365,8 @@ namespace w2b::ui
                     std::string text;
                     for (const auto& c : console)
                         text += c.text + "\n";
-                    diagnosticsPath = l::Utf8(l::CreateBundle(*activeSettings, text, error));
+                    failureError = error.empty() ? "Native tool exited with code " + std::to_string(code) + "." : error;
+                    diagnosticsPath = l::Utf8(l::CreateBundle(*activeSettings, text, failureError));
                     Log("Diagnostics ZIP ready: " + diagnosticsPath, Tag::Info);
                     Log("Use Reports \xE2\x86\x92 Save Diagnostics to share the complete failure report.", Tag::Info);
                 }
@@ -526,19 +542,19 @@ namespace w2b::ui
 
     void App::SaveDiagnostics()
     {
-        if (diagnosticsPath.empty() || !IsFile(l::Path(diagnosticsPath)))
-            try
-            {
-                std::string text;
-                for (const auto& c : console)
-                    text += c.text + "\n";
-                diagnosticsPath = l::Utf8(l::CreateBundle(activeSettings.value_or(settings), text));
-            }
-            catch (const std::exception& error)
-            {
-                shell::Error(window, "Diagnostics could not be saved", error.what());
-                return;
-            }
+        // always a fresh bundle: after a build that worked, it carries the game's log of the match played since
+        try
+        {
+            std::string text;
+            for (const auto& c : console)
+                text += c.text + "\n";
+            diagnosticsPath = l::Utf8(l::CreateBundle(activeSettings.value_or(settings), text, failureError));
+        }
+        catch (const std::exception& error)
+        {
+            shell::Error(window, "Diagnostics could not be saved", error.what());
+            return;
+        }
         const auto destination = shell::SaveFile(window, L"Save build diagnostics", {{L"Diagnostics ZIP", L"*.zip"}}, l::Path(diagnosticsPath).filename().wstring(), L"zip");
         if (!destination)
             return;
