@@ -17,6 +17,8 @@
 #include "models/models.h"
 #include "physics/physics.h"
 #include "visions/visions.h"
+#include "textures/dds.h"
+#include "textures/iwi6.h"
 #include "weapons/skeleton.h"
 #include "weapons/stage.h"
 #include "weapons/weapon.h"
@@ -553,4 +555,18 @@ TEST_CASE("an empty WaW dynent constraint slot becomes T6's 511, never an index"
     // T6 walks a dynent's slots until 511; -1 indexed the constraint table and crashed on an explosion
     CHECK(written["dynents"][0]["physConstraints"] == Json::array({511, 3, 511, 511}));
     std::filesystem::remove_all(project);
+}
+
+TEST_CASE("an uncompressed 32-bit map IWD image reads as RGBA", "[textures]")
+{
+    // IWi 6, format 1 (A8R8G8B8: B, G, R, A in memory), no mipmaps, 1x1
+    std::string blob("IWi\x06\x01\x02", 6);
+    blob += std::string("\x01\x00\x01\x00\x01\x00", 6);
+    blob.resize(28, '\0');
+    blob += std::string("\x30\x20\x10\x40", 4);
+    const auto dds = w2b::textures::CompressedIwi6ToDds(blob);
+    REQUIRE(dds);
+    const auto image = w2b::textures::ReadDds(*dds);
+    CHECK(image.format == w2b::textures::Format::rgba);
+    CHECK(image.ConvertPixels(image.payload) == std::string("\x10\x20\x30\x40", 4));
 }

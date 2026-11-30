@@ -55,12 +55,13 @@ namespace w2b::textures
         const auto header = ReadIwi6(blob);
         if (!header || (header->flags & (cubemap | volumeMap)) || header->depth != 1)
             return std::nullopt;
-        unsigned fourcc;
+        unsigned fourcc = 0;
         switch (static_cast<Format>(header->format))
         {
         case Format::dxt1: fourcc = 0x31545844; break;
         case Format::dxt3: fourcc = 0x33545844; break;
         case Format::dxt5: fourcc = 0x35545844; break;
+        case Format::rgba: break; // D3DFMT_A8R8G8B8: B, G, R, A in memory (Schloss der Toten's 512x512 perk icons)
         default: return std::nullopt;
         }
         const auto count = header->flags & noMipmaps ? 1u : FullMipCount(header->width, header->height);
@@ -77,8 +78,11 @@ namespace w2b::textures
         }
         if (!mips)
             return std::nullopt;
-        auto result = PackDdsHeader({0xa1007, header->width, header->height, static_cast<unsigned>(levels[0].size()),
-                                    mips, mips > 1 ? 0x401008u : 0x1000u, 0, {4, fourcc}});
+        auto result = fourcc ? PackDdsHeader({0xa1007, header->width, header->height, static_cast<unsigned>(levels[0].size()),
+                                             mips, mips > 1 ? 0x401008u : 0x1000u, 0, {4, fourcc}})
+                             : PackDdsHeader({0x2100f, header->width, header->height, header->width * 4u,
+                                             mips, mips > 1 ? 0x401008u : 0x1000u, 0,
+                                             {0x41, 0, 32, 0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000}});
         result.reserve(128 + blob.size() - end);
         for (unsigned i = 0; i < mips; ++i)
             result.append(levels[i]);

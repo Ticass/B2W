@@ -190,21 +190,23 @@ namespace w2b::textures
         {
             const auto path = Resolved(source);
             if (std::ranges::any_of(sourceImageRoots_, [&](const fs::path& root) { return IsRelativeTo(path, root); }))
-                return Shadowed(copies, source) ? Recover(stem) : RecoveredImage{source, {}, {}, 0, {}};
+                return Shadowed(copies, source) ? RecoverOrThrow(stem, copies.front()) : RecoveredImage{source, {}, {}, 0, {}};
         }
         if (!copies.empty() && archives_[copies.front().archive].overrides)
-        {
-            auto recovered = Recover(stem);
-            if (recovered.path.empty())
-            {
-                const auto& hit = copies.front();
-                const auto& archive = archives_[hit.archive];
-                throw TextureError("map IWD image " + stem + ": unsupported IWI format in " +
-                    files::Utf8(archive.path) + ":" + archive.contents->Entries()[hit.entry].name);
-            }
-            return recovered;
-        }
+            return RecoverOrThrow(stem, copies.front());
         return source.empty() ? Recover(stem) : RecoveredImage{source, {}, {}, 0, {}};
+    }
+
+    RecoveredImage IwdRecovery::RecoverOrThrow(const std::string& stem, const Source& hit)
+    {
+        auto recovered = Recover(stem);
+        if (recovered.path.empty())
+        {
+            const auto& archive = archives_[hit.archive];
+            throw TextureError("map IWD image " + stem + ": unsupported IWI format in " +
+                files::Utf8(archive.path) + ":" + archive.contents->Entries()[hit.entry].name);
+        }
+        return recovered;
     }
 
     RecoveredImage IwdRecovery::Recover(const std::string& stem)

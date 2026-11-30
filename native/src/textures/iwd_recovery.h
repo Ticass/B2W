@@ -42,6 +42,7 @@ namespace w2b::textures
         struct Source { std::size_t archive, entry; };
         void AddArchive(const std::filesystem::path& path, bool overrides);
         bool Shadowed(std::span<const Source> copies, const std::filesystem::path& source);
+        RecoveredImage RecoverOrThrow(const std::string& stem, const Source& hit);
         std::string Read(Source source);
 
         std::filesystem::path root_;

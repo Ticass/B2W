@@ -270,6 +270,9 @@ namespace w2b::pipeline
             return out;
         }
 
+        // T4's default xmodel asset (off_8DC8B8[5]); T6 ships one of the same name in common_zm
+        constexpr std::string_view DefaultXModel = "void";
+
         struct Equivalent
         {
             std::string name, rule;
@@ -325,7 +328,6 @@ namespace w2b::pipeline
                 }
             }
 
-        private:
             bool IsLoaded(const std::string& kind, const std::string& name) const
             {
                 const auto it = loaded_.find(kind);
@@ -342,6 +344,7 @@ namespace w2b::pipeline
                 return ModelImages(path);
             }
 
+        private:
             std::optional<std::vector<std::string>> ModelImages(const fs::path& path)
             {
                 std::set<std::string> dds;
@@ -528,6 +531,15 @@ namespace w2b::pipeline
                             fields[key] = "";
                             notes.push_back("WAW_ASSET_ABSENT " + name + ": " + key + " " + waw +
                                             " cleared (no WaW model, no BO2 equivalent; WaW showed its default model)");
+                        }
+                        else if (equivalents.IsLoaded("xmodel", std::string(DefaultXModel)))
+                        {
+                            // WaW loads a mod's weapons from their raw files (sub_41D4C0: fs_game set), and a model no
+                            // zone holds resolves to the xmodel default asset (sub_48D860, off_8DC8B8[5]): "void",
+                            // an empty model. The weapon works, unseen; BO2 loads its own void from common_zm.
+                            fields[key] = std::string(DefaultXModel);
+                            notes.push_back("WAW_ASSET_ABSENT " + name + ": " + key + " " + waw + " -> " + std::string(DefaultXModel) +
+                                            " (no WaW model, no BO2 equivalent; WaW draws its default model)");
                         }
                         else
                             reasons.push_back(key + " " + waw + ": model absent from WaW and no BO2 equivalent");
