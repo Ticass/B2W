@@ -294,34 +294,59 @@ namespace w2b::gsc::port
             return std::nullopt;
         const Function fn = *fnp;
         const auto& toks = script->tokens;
+        // the statements of onPlayerConnect's "connecting" loop, and its loop variable
+        const auto connectLoop = [](const Tokens& t, const Function& f, std::string& var) {
+            std::vector<std::pair<long long, long long>> spans;
+            for (long long i = static_cast<long long>(f.bodyOpen); i < static_cast<long long>(f.bodyClose) - 6; i++)
+            {
+                if (!(WordsEqual(t, i, {"level", "waittill", "(", "\"connecting\""}) && At(t, i + 4).text == "," && At(t, i + 5).kind == Kind::Ident))
+                    continue;
+                var = At(t, i + 5).Low();
+                const auto start = static_cast<long long>(Match(t, static_cast<size_t>(i + 2), "(", ")")) + 2;
+                long long end = -1;
+                for (long long k = start; k < static_cast<long long>(f.bodyClose); k++)
+                    if (At(t, k).text == "}")
+                    {
+                        end = k;
+                        break;
+                    }
+                if (end < 0)
+                    throw std::runtime_error("StopIteration");
+                spans = TopLevelStatements(t, start - 1, end);
+                break;
+            }
+            return spans;
+        };
+        // threads stock WaW's onPlayerConnect starts (BO2's spawn glue owns those); a map's own added threads run
+        std::vector<std::vector<std::string>> stockThreads;
+        for (const auto& variant : sources.StockVariants(ZOMBIEMODE))
+        {
+            const auto parsed = Parse(variant, ZOMBIEMODE);
+            const Function* base = parsed.Find("onplayerconnect");
+            if (!base)
+                continue;
+            std::string var;
+            for (const auto& [a, b] : connectLoop(parsed.tokens, *base, var))
+                stockThreads.push_back(Lows(parsed.tokens, a, b));
+        }
         std::string loopVar;
         Tokens kept;
-        for (long long i = static_cast<long long>(fn.bodyOpen); i < static_cast<long long>(fn.bodyClose) - 6; i++)
+        int threads = 0;
+        for (const auto& [a, b] : connectLoop(toks, fn, loopVar))
         {
-            if (!(WordsEqual(toks, i, {"level", "waittill", "(", "\"connecting\""}) && At(toks, i + 4).text == "," && At(toks, i + 5).kind == Kind::Ident))
+            const auto stmt = SliceCopy(toks, a, b);
+            bool waits = false;
+            for (const auto& t : stmt)
+                waits = waits || In(t.Low(), {"thread", "waittill", "wait"});
+            const bool field = stmt.size() > 4 && stmt[0].Low() == loopVar && stmt[1].text == "." && stmt[3].text == "=" && !waits;
+            // Schloss der Toten: player thread maps\_zombiemode_perks::harrybo21_weapons_inventory_reset();
+            const bool ownThread = stmt.size() > 2 && stmt[0].Low() == loopVar && stmt[1].Low() == "thread" &&
+                                   std::find(stockThreads.begin(), stockThreads.end(), Lows(toks, a, b)) == stockThreads.end();
+            if (!field && !ownThread)
                 continue;
-            loopVar = At(toks, i + 5).Low();
-            const auto start = static_cast<long long>(Match(toks, static_cast<size_t>(i + 2), "(", ")")) + 2;
-            long long end = -1;
-            for (long long k = start; k < static_cast<long long>(fn.bodyClose); k++)
-                if (At(toks, k).text == "}")
-                {
-                    end = k;
-                    break;
-                }
-            if (end < 0)
-                throw std::runtime_error("StopIteration");
-            for (const auto& [a, b] : TopLevelStatements(toks, start - 1, end))
-            {
-                const auto stmt = SliceCopy(toks, a, b);
-                bool waits = false;
-                for (const auto& t : stmt)
-                    waits = waits || In(t.Low(), {"thread", "waittill", "wait"});
-                if (stmt.size() > 4 && stmt[0].Low() == loopVar && stmt[1].text == "." && stmt[3].text == "=" && !waits)
-                    for (const auto& s : stmt)
-                        kept.push_back(Token{s.kind, s.text, s.pre, s.line});
-            }
-            break;
+            threads += ownThread ? 1 : 0;
+            for (const auto& s : stmt)
+                kept.push_back(Token{s.kind, s.text, s.pre, s.line});
         }
         if (kept.empty())
             return std::nullopt;
@@ -338,7 +363,7 @@ namespace w2b::gsc::port
         report.rewrites["WaW-owned level fields renamed (level.waw_*)"] += RenameLevelFields(tokens);
         report.rewrites["WaW score writes keep T6's persistent score"] += BridgeScoreWrites(tokens);
         ResolveRefs(tokens, *script, where, CoreIncludes(), {0}, std::string(ZOMBIEMODE));
-        report.extracted.push_back(std::string(ZOMBIEMODE) + "::onplayerconnect (player fields)");
+        report.extracted.push_back(std::string(ZOMBIEMODE) + "::onplayerconnect (player fields" + (threads ? ", the map's own threads" : "") + ")");
         levelStateParts.push_back(Emit(tokens));
         return name;
     }
