@@ -154,10 +154,37 @@ namespace w2b::gsc::port
         return script && script->Find("init_loadout") && script->Find("give_model");
     }
 
-    std::string CharactersSource()
+    bool HasWawGiveLoadout(Sources& sources)
+    {
+        const auto script = sources.Get(LOADOUT);
+        return script && script->Find("give_loadout");
+    }
+
+    std::string CharactersSource(const bool giveLoadout)
     {
         const auto ported = PortedPath(LOADOUT);
-        const std::vector<std::string> lines{
+        // WaW's _load spawn loop: give_model, then maps\_loadout::give_loadout( true ) on the spawned player. T6
+        // spawns the player and calls give_start_weapon where WaW calls give_loadout: the map's own runs there
+        // (its add_weapon list, grenade, action slots and switch weapon). Without one, the switch weapon alone.
+        const std::vector<std::string> startWeapon = giveLoadout ?
+            std::vector<std::string>{
+                "// T6 calls this where WaW's _load spawn loop calls _loadout::give_loadout( true )",
+                "give_start_weapon( switch_to_weapon )",
+                "{",
+                "    self thread " + ported + "::give_loadout( true );",
+                "}",
+            } :
+            std::vector<std::string>{
+                "// WaW _loadout::give_loadout grants with GiveWeapon only. T6's",
+                "// extra GiveStartAmmo adds a full clip to the source reserve.",
+                "give_start_weapon( switch_to_weapon )",
+                "{",
+                "    self giveweapon( level.start_weapon );",
+                "    if ( isdefined( switch_to_weapon ) && switch_to_weapon )",
+                "        self switchtoweapon( level.start_weapon );",
+                "}",
+            };
+        std::vector<std::string> lines{
             "// waw2bo2: player bodies and viewmodel arms come from the map's WaW _loadout (generated).",
             "#include common_scripts\\utility;",
             "#include maps\\mp\\_utility;",
@@ -172,15 +199,6 @@ namespace w2b::gsc::port
             "    // WaW's _loadout names the start and last-stand weapons; BO2's",
             "    // _zm::init_levelvars sets its own defaults right after this hook",
             "    level thread waw_loadout_weapons( level.player_switchweapon, level.laststandpistol );",
-            "}",
-            "",
-            "// WaW _loadout::give_loadout grants with GiveWeapon only. T6's",
-            "// extra GiveStartAmmo adds a full clip to the source reserve.",
-            "give_start_weapon( switch_to_weapon )",
-            "{",
-            "    self giveweapon( level.start_weapon );",
-            "    if ( isdefined( switch_to_weapon ) && switch_to_weapon )",
-            "        self switchtoweapon( level.start_weapon );",
             "}",
             "",
             "waw_loadout_weapons( start, pistol )",
@@ -227,6 +245,8 @@ namespace w2b::gsc::port
             "}",
             "",
         };
+        lines.insert(lines.end(), startWeapon.begin(), startWeapon.end());
+        lines.push_back("");
         return Join(lines, "\n");
     }
 

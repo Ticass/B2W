@@ -537,7 +537,7 @@ namespace w2b::gsc::port
         files::WriteText(outDir / "_waw2bo2_oneway.gsc", oneway::OnewaySource());
         files::WriteText(outDir / "_waw2bo2_water_bullets.gsc", waterbullets::WaterBulletsSource({}));
         if (appearance)
-            files::WriteText(outDir / "_waw2bo2_characters.gsc", CharactersSource());
+            files::WriteText(outDir / "_waw2bo2_characters.gsc", CharactersSource(HasWawGiveLoadout(sources)));
         std::vector<std::string> melee;
         for (const auto& [perk, weapon] : ALTMELEE_WEAPONS)
         {
