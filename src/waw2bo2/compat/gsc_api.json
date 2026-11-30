@@ -111,7 +111,7 @@
   "player_loadout_glue": {
     "native_faces": "T6's client _load installs _clientfaceanim_zm::doface and native pf_* poses on spawn. When WaW _loadout owns player models, hook_bo2_client_characters clears that callback and the native corpse-face tree after T6 init, before the source client main. Those absolute facial poses target T6's face skeleton, not WaW's; source facial setup remains free to run.",
     "native_start_weapon": "maps\\mp\\zombies\\_zm_utility::give_start_weapon",
-    "reason": "T6 spawns the player; GiveWeapon already grants the source weapon's total startAmmo. BO2's additional GiveStartAmmo grants a second clip's worth of reserve, which WaW's _loadout::give_loadout never does."
+    "reason": "T6 spawns the player and calls give_start_weapon where WaW's _load spawn loop calls _loadout::give_loadout( true ): the hook runs the map's own give_loadout (its add_weapon list, grenade, action slots, switch weapon). Only a map without one gets the switch weapon by GiveWeapon alone (BO2's extra GiveStartAmmo, a second clip of reserve, never runs)."
   },
   "native_replacements": {
     "doc": "BO2 framework calls where WaW called the map's own function; gscport.native_replacements replacefuncs the map's in, before _zm::init. keep: BO2 calls that still run first, with the reason.",

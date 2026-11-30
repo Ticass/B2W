@@ -33,7 +33,9 @@ namespace w2b::gsc::port
                              const std::map<std::string, std::string>& zombieVarOverrides = {}, const std::map<std::string, std::string>& tables = {});
     std::string Bo2WeaponsSource(const std::set<std::string>& weapons = {});
     bool HasWawAppearance(Sources& sources);
-    std::string CharactersSource();
+    bool HasWawGiveLoadout(Sources& sources);
+    // giveLoadout: the map's _loadout has give_loadout, which runs where T6 gives the start weapon
+    std::string CharactersSource(bool giveLoadout);
     std::optional<std::pair<std::string, std::set<std::string>>> WawPackAPunchSource(const std::string& source, const std::string& path);
     std::string TeslaCallbackSource(const std::map<std::string, std::string>& entries);
     std::string WeaponsSource(const Registration& registration, const std::vector<std::string>& melee = {});
