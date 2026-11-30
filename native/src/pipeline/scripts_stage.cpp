@@ -149,11 +149,13 @@ namespace w2b::pipeline
             return text.size();
         }
 
-        // wrapped_model_literals: models named through a helper that hands its parameter to a model call
-        std::set<std::string> WrappedModelLiterals(const std::vector<std::string>& texts)
+        // wrapped_literals: assets named through a helper that hands its parameter to an asset call
+        // (callNames, e.g. "precachemodel|setmodel"): the string literals its callers pass there,
+        // whatever the other arguments are (harrybo21's add_perk( "specialty_armorvest", 2500, ..., "vending_juggernaut_shader", ... ))
+        std::set<std::string> WrappedLiterals(const std::vector<std::string>& texts, const std::string& callNames)
         {
             static const regex::Regex function("^([A-Za-z_]\\w*)\\s*\\(([^)]*)\\)\\s*\\{", regex::MULTILINE);
-            std::map<std::string, size_t> wrappers;
+            std::map<std::string, std::set<size_t>> wrappers;
             for (const auto& text : texts)
                 for (const auto& m : function.FindIter(text))
                 {
@@ -176,25 +178,67 @@ namespace w2b::pipeline
                     {
                         const auto param = std::string(util::Strip(part));
                         if (!param.empty() &&
-                            regex::Regex("\\b(?:waw_)?(?:precachemodel|setmodel|setviewmodel|attach)\\s*\\(\\s*" + regex::Escape(param) + "\\s*[,)]", regex::IGNORECASE)
-                                .Search(body))
-                            wrappers[Lower(m[1])] = index;
+                            regex::Regex("\\b(?:waw_)?(?:" + callNames + ")\\s*\\(\\s*" + regex::Escape(param) + "\\s*[,)]", regex::IGNORECASE).Search(body))
+                            wrappers[Lower(m[1])].insert(index);
                         index++;
                     }
                 }
             std::set<std::string> found;
-            for (const auto& [name, index] : wrappers)
+            if (wrappers.empty())
+                return found;
+            for (const auto& text : texts)
             {
-                std::string pattern = "\\b" + regex::Escape(name) + "\\s*\\(\\s*";
-                for (size_t i = 0; i < index; i++)
-                    pattern += "(?:\"[^\"]*\"\\s*,\\s*)";
-                pattern += "\"([^\"]+)\"";
-                const regex::Regex call(pattern, regex::IGNORECASE);
-                for (const auto& text : texts)
-                    for (const auto& model : FindAllGroup(call, text))
-                        found.insert(model);
+                std::vector<gsc::Token> toks;
+                try
+                {
+                    toks = gsc::Tokenize(text);
+                }
+                catch (const gsc::GscSyntaxError&)
+                {
+                    continue;
+                }
+                for (size_t i = 0; i + 1 < toks.size(); i++)
+                {
+                    if (toks[i].kind != gsc::Kind::Ident || toks[i + 1].text != "(")
+                        continue;
+                    const auto wrapper = wrappers.find(toks[i].Low());
+                    if (wrapper == wrappers.end())
+                        continue;
+                    // the call's arguments, split at depth 0
+                    std::vector<std::vector<const gsc::Token*>> args(1);
+                    int depth = 0;
+                    for (size_t j = i + 2; j < toks.size(); j++)
+                    {
+                        const auto& t = toks[j];
+                        if (t.kind == gsc::Kind::Punct && (t.text == "(" || t.text == "[" || t.text == "{"))
+                            depth++;
+                        else if (t.kind == gsc::Kind::Punct && (t.text == ")" || t.text == "]" || t.text == "}"))
+                        {
+                            if (depth-- == 0)
+                                break;
+                        }
+                        else if (depth == 0 && t.kind == gsc::Kind::Punct && t.text == ",")
+                        {
+                            args.emplace_back();
+                            continue;
+                        }
+                        args.back().push_back(&t);
+                    }
+                    for (const auto index : wrapper->second)
+                        if (index < args.size() && args[index].size() == 1 && args[index][0]->kind == gsc::Kind::String)
+                        {
+                            const auto& literal = args[index][0]->text;
+                            if (literal.size() > 2)
+                                found.insert(literal.substr(1, literal.size() - 2));
+                        }
+                }
             }
             return found;
+        }
+
+        std::set<std::string> WrappedModelLiterals(const std::vector<std::string>& texts)
+        {
+            return WrappedLiterals(texts, "precachemodel|setmodel|setviewmodel|attach");
         }
 
         std::string SourceText(const port::Sources& sources, const std::string& key)
@@ -547,6 +591,7 @@ namespace w2b::pipeline
                 if (regex::Regex("\\b" + b + "\\s*\\(", regex::IGNORECASE).Search(text))
                     shaders.insert(m);
         };
+        std::vector<std::string> shaderTexts;
         for (const auto& path : portReport.ported)
         {
             const auto* own = sources.text->Find(path + ".gsc");
@@ -554,8 +599,12 @@ namespace w2b::pipeline
             for (const auto& m : FindAllGroup(shaderCall, text))
                 sourceShaders.insert(m);
             builtinMaterials(text);
+            shaderTexts.push_back(std::move(text));
         }
         builtinMaterials(coreText);
+        // materials named through a helper's parameter (harrybo21's perk icons: PrecacheShader( perk_shader ))
+        for (const auto& m : WrappedLiterals(shaderTexts, "precacheshader|setshader"))
+            sourceShaders.insert(m);
         shaders.insert(sourceShaders.begin(), sourceShaders.end());
         std::set<std::string> stockMaterials;
         if (api.stockAssets.count("material"))

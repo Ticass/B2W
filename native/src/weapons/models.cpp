@@ -11,6 +11,9 @@ namespace w2b::weapons
     {
         constexpr std::size_t AnimatedLodVertices = 32767;
         constexpr std::size_t RigidLodVertices = 65535;
+        // T4 xmodel flags bits 4-7: the GDT "cosmetic" level (0-15), read only by WaW's
+        // r_cosmeticCullMin/Max load culling; T6 has no cosmetic culling, so the level is dropped
+        constexpr std::uint64_t CosmeticFlags = 0xF0;
 
         struct Lod
         {
@@ -145,8 +148,7 @@ namespace w2b::weapons
             std::vector<Lod> lods;
             try
             {
-                if (const auto flags = model.find("flags"); flags != model.end() && Truthy(*flags))
-                    throw WeaponError("nonzero T4 xmodel flags need measured T6 translation");
+                TranslateModelFlags(model);
                 if (const auto preset = model.find("physPreset"); preset != model.end() && Truthy(*preset))
                     model["physPreset"] = StagePhysicsPreset(roots, project, preset->get_ref<const std::string&>(), report.presets);
                 lods = PrepareLods(model, roots, *owner, name, renamed, materials, report);
@@ -199,6 +201,16 @@ namespace w2b::weapons
             report.models.push_back({{"name", renamed}, {"waw", name}, {"source", files::Utf8(source)},
                                      {"lods", lods.size()}, {"materials", materials}});
         }
+    }
+
+    void TranslateModelFlags(Json& model)
+    {
+        const auto flags = model.find("flags");
+        if (flags == model.end() || !Truthy(*flags))
+            return;
+        if (!flags->is_number_unsigned() || (flags->get<std::uint64_t>() & ~CosmeticFlags) != 0)
+            throw WeaponError("nonzero T4 xmodel flags need measured T6 translation");
+        *flags = 0;
     }
 
     Json StageModels(const std::vector<path>& roots, const path& project, const Names& names, const Names& worldModels)

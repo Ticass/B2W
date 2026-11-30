@@ -118,7 +118,13 @@ namespace w2b::models
             return result;
         const ModelNames names(result.begin(), result.end());
         RewriteCollisionAndRender(project / "BSP", names);
-        RewriteStagedScripts(project, [&](std::string_view source) { return RewriteModelLiterals(source, names); });
+        // the weapons mod.ff carries (content_source/weapons/<name>)
+        std::set<std::string, std::less<>> weapons;
+        std::error_code error;
+        for (files::fs::directory_iterator it(project / "content_source" / "weapons", error), end; !error && it != end; it.increment(error))
+            if (it->is_regular_file())
+                weapons.insert(gsc::Lower(files::Utf8(it->path().filename())));
+        RewriteStagedScripts(project, [&](std::string_view source) { return RewriteModelLiterals(source, names, weapons); });
         for (const auto& path : files::RGlob(project / "fx", ".efx"))
         {
             auto text = files::ReadText(path);

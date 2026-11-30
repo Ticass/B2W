@@ -28,5 +28,7 @@ namespace w2b::weapons
     WeaponStage StageWeapons(const std::vector<path>& roots, const path& project, const path& base, const std::vector<std::string>& names);
     // The weapons' view and world models; returns the report's models section. Throws WeaponError.
     Json StageModels(const std::vector<path>& roots, const path& project, const Names& names, const Names& worldModels);
+    // A T4 xmodel's flags for T6: the cosmetic cull level is dropped; any other bit throws WeaponError.
+    void TranslateModelFlags(Json& model);
     Json StageShadowVariants(const path& content);
 }

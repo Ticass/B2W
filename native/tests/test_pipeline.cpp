@@ -13,10 +13,12 @@
 #include "gsc/port/rewrites.h"
 #include "gsc/port/zombiebehavior.h"
 #include "gsc/tokens.h"
+#include "models/identities.h"
 #include "models/models.h"
 #include "physics/physics.h"
 #include "visions/visions.h"
 #include "weapons/skeleton.h"
+#include "weapons/stage.h"
 #include "weapons/weapon.h"
 #include "world/grid_stage.h"
 #include "world/light_grid.h"
@@ -225,6 +227,33 @@ TEST_CASE("skinned surfaces go first so the mod tools linker's vertex bases fit"
     auto tooMany = model();
     CHECK_FALSE(w2b::weapons::OrderSurfacesForLinker(tooMany, 2, 6));
     CHECK(tooMany == model());
+}
+
+TEST_CASE("a weapon model's cosmetic cull level is dropped, other flags refused", "[pipeline]")
+{
+    using Json = w2b::util::Json;
+    auto cosmetic = Json::parse(R"({"flags": 16})"); // Insel der Toten's BO3 perk bottle view model
+    w2b::weapons::TranslateModelFlags(cosmetic);
+    CHECK(cosmetic["flags"] == 0);
+    auto plain = Json::parse(R"({"flags": 0})");
+    w2b::weapons::TranslateModelFlags(plain);
+    CHECK(plain["flags"] == 0);
+    auto other = Json::parse(R"({"flags": 18})");
+    CHECK_THROWS(w2b::weapons::TranslateModelFlags(other));
+}
+
+TEST_CASE("a weapon named like a model keeps its name outside model calls", "[pipeline]")
+{
+    const w2b::models::ModelNames renamed{{"nsz_ww", "waw_world_model/nsz_ww"}, {"crate", "waw_world_model/crate"}};
+    const std::set<std::string, std::less<>> weapons{"nsz_ww"};
+    const std::string source = "f()\n{\n\tadd_zombie_weapon( \"nsz_ww\", 5000 );\n\tif ( weapon == \"nsz_ww\" )\n\t\tself setmodel( \"nsz_ww\" );\n"
+                               "\tprecachemodel( \"crate\" );\n\tx = \"crate\";\n}\n";
+    const auto out = w2b::models::RewriteModelLiterals(source, renamed, weapons);
+    CHECK(out.find("add_zombie_weapon( \"nsz_ww\"") != std::string::npos);
+    CHECK(out.find("weapon == \"nsz_ww\"") != std::string::npos);
+    CHECK(out.find("setmodel( \"waw_world_model/nsz_ww\" )") != std::string::npos);
+    CHECK(out.find("precachemodel( \"waw_world_model/crate\" )") != std::string::npos);
+    CHECK(out.find("x = \"waw_world_model/crate\"") != std::string::npos);
 }
 
 TEST_CASE("a non-finite hitbox sphere becomes its box's", "[pipeline]")

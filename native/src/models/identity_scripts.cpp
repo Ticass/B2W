@@ -45,6 +45,29 @@ namespace w2b::models
             }
         }
 
+        // the model argument of the model calls: where a name both a weapon and a model is the model
+        constexpr std::pair<std::string_view, int> modelArguments[] = {
+            {"precachemodel", 0}, {"setmodel", 0}, {"setviewmodel", 0}, {"attach", 0}, {"detach", 0},
+            {"waw_precachemodel", 0}, {"waw_setmodel", 0}, {"waw_attach", 0}, {"waw_detach", 0}
+        };
+
+        void MarkModelArguments(const std::vector<gsc::Token>& tokens, std::vector<bool>& models)
+        {
+            for (const auto& ref : gsc::References(tokens))
+            {
+                if (ref.pointer)
+                    continue;
+                const auto name = gsc::Lower(ref.name);
+                const auto call = std::ranges::find(modelArguments, name, &std::pair<std::string_view, int>::first);
+                if (call == std::end(modelArguments) || ref.index + 3 >= tokens.size())
+                    continue;
+                // a lone literal as the first argument
+                const auto i = ref.index + 2;
+                if (tokens[i].kind == gsc::Kind::String && (tokens[i + 1].text == ")" || tokens[i + 1].text == ","))
+                    models[i] = true;
+            }
+        }
+
         void MarkTagAssignments(const std::vector<gsc::Token>& tokens, std::vector<bool>& tags)
         {
             std::set<std::string, std::less<>> variables;
@@ -63,7 +86,7 @@ namespace w2b::models
         }
     }
 
-    std::string RewriteModelLiterals(std::string_view source, const ModelNames& renamed)
+    std::string RewriteModelLiterals(std::string_view source, const ModelNames& renamed, const std::set<std::string, std::less<>>& weapons)
     {
         auto tokens = gsc::Tokenize(source);
         const auto model = [&](const auto& token)
@@ -78,9 +101,13 @@ namespace w2b::models
         std::vector<bool> tags(tokens.size(), false);
         MarkTagArguments(tokens, tags);
         MarkTagAssignments(tokens, tags);
+        // a name that is also a weapon (Insel der Toten's nsz_ww) is a model only as a model call's argument
+        std::vector<bool> models(tokens.size(), false);
+        if (!weapons.empty())
+            MarkModelArguments(tokens, models);
         for (std::size_t i = 0; i < tokens.size(); ++i)
             if (!tags[i] && tokens[i].kind == gsc::Kind::String)
-                if (const auto rename = model(tokens[i]); rename != renamed.end())
+                if (const auto rename = model(tokens[i]); rename != renamed.end() && (models[i] || !weapons.contains(gsc::Lower(rename->first))))
                     tokens[i].text = '"' + rename->second + '"';
         return gsc::Emit(tokens);
     }
