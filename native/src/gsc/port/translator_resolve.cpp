@@ -310,7 +310,7 @@ namespace w2b::gsc::port
             return c;
         }
         if (sibling)
-            if (auto extracted = Extract(core, name))
+            if (auto extracted = Extract(core, name, true))
                 return extracted;
         if (auto unique = Bo2Unique(name))
         {

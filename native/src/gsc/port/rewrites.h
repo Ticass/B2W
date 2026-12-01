@@ -46,6 +46,10 @@ namespace w2b::gsc::port
     int LowerStationaryFxCarriers(Tokens& tokens);
 
     bool SourceDrives(const std::string& core, const std::string& name);
+    // a same-script helper called by one of a core script's "only" functions: the
+    // map's function needs it to run as WaW runs it (has_collectible ->
+    // collectible_get_unlock_value), unless that name is BO2 glue
+    bool SourceDrivesHelper(const std::string& core, const std::string& name);
     std::string PortedPath(const std::string& path);
     std::string AnimationTreeName(const std::string& tree);
     std::string AnimationAssetName(const std::string& name);

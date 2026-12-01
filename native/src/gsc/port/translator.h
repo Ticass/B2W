@@ -59,7 +59,7 @@ namespace w2b::gsc::port
         std::string TranslateExtracted(const std::string& core, const std::string& name);
 
         // ---- extraction (translator_extract.cpp)
-        std::optional<std::string> Extract(const std::string& core, const std::string& name);
+        std::optional<std::string> Extract(const std::string& core, const std::string& name, bool helper = false);
         std::optional<std::string> ExtractEntry(const std::string& core, const std::string& name);
         std::optional<std::string> ExtractLevelState(const std::string& core, const std::string& init,
                                                      const std::optional<std::set<std::string>>& read = std::nullopt,
