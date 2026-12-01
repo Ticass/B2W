@@ -315,6 +315,64 @@ waw_hascollectible( unlock )
     return false;
 }
 
+// WaW GetDebugDvar/GetDebugDvarInt read a dvar like GetDvar/GetDvarInt (an
+// unset dvar reads "" / 0). T6 keeps them client-only; the server reads the
+// same dvar through GetDvar.
+waw_getdebugdvar( name )
+{
+    return getdvar( name );
+}
+
+waw_getdebugdvarint( name )
+{
+    return getdvarint( name );
+}
+
+// WaW WaterSimEnable toggles the engine's water surface simulation. T6 has no
+// water simulation to toggle.
+waw_watersimenable( enable )
+{
+}
+
+// WaW SetExploderId numbers a brush or model exploder so client scripts can
+// address it. T6 has no exploder id on entities; keep the number on the entity.
+waw_setexploderid( id )
+{
+    if ( isdefined( self ) )
+        self.waw2bo2_exploder_id = id;
+}
+
+// WaW ModelHasPhysPreset( model ) answers whether that xmodel carries a physics
+// preset. T6 script cannot ask; the converter lists the map's WaW models that
+// have one (level.waw2bo2_phys_preset_models, _waw2bo2_assets).
+waw_modelhasphyspreset( model )
+{
+    if ( !isdefined( model ) || !isdefined( level.waw2bo2_phys_preset_models ) )
+        return false;
+    return isdefined( level.waw2bo2_phys_preset_models[tolower( model )] );
+}
+
+// WaW player VisionSetLastStand( vision, time ) sets the vision the engine shows
+// while that player is in last stand. T6's VisionSetLastStand is the same engine
+// layer as a global call (every downed player); the WaW name resolves to its
+// translated rawfile as VisionSetNaked does.
+waw_visionsetlaststand( vision, time )
+{
+    if ( !isdefined( time ) )
+        time = 0;
+    vision = tolower( vision );
+    if ( vision != "" )
+    {
+        if ( !isdefined( level.waw2bo2_visions ) || !isdefined( level.waw2bo2_visions[vision] ) )
+        {
+            report( "VISION_ABSENT", vision );
+            return;
+        }
+        vision = level.waw2bo2_visions[vision];
+    }
+    visionsetlaststand( vision, time );
+}
+
 waw_connectpaths()
 {
     if ( isdefined( self ) )

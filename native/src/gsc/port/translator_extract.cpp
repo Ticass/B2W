@@ -63,12 +63,12 @@ namespace w2b::gsc::port
         }
     } // namespace
 
-    std::optional<std::string> Translator::Extract(const std::string& core, const std::string& name)
+    std::optional<std::string> Translator::Extract(const std::string& core, const std::string& name, const bool helper)
     {
         if (const auto it = coreFuncs.find({core, name}); it != coreFuncs.end())
             return std::string(CORE) + "::" + it->second;
         const auto& A = Api();
-        if (ApiListHas(A["no_extract"], core) && !SourceDrives(core, name))
+        if (ApiListHas(A["no_extract"], core) && !SourceDrives(core, name) && !(helper && SourceDrivesHelper(core, name)))
         {
             bool excepted = false;
             if (const auto* exceptions = ApiGet(A["extract_exceptions"], core))

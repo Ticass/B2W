@@ -38,6 +38,7 @@ namespace w2b::models
             Names materials;
             std::optional<Bounds> bounds;
             bool collisionBox = false;
+            bool physPreset = false; // the WaW model has a physics preset (script ModelHasPhysPreset)
         };
 
         class ShadowMaterials
@@ -175,6 +176,7 @@ namespace w2b::models
                 model["lightingOriginRange"] = 0.5;
                 if (const auto preset = model.find("physPreset"); preset != model.end())
                 {
+                    result.physPreset = (preset->is_string() && !preset->get_ref<const std::string&>().empty()) || preset->is_object();
                     if (!preset->is_null())
                         result.warnings.emplace_back("xmodel " + job.name + ": physPreset dropped (static models do not simulate)");
                     model.erase(preset);
@@ -251,6 +253,8 @@ namespace w2b::models
                 content["shadow_only_model_surfaces"].push_back(std::move(entry));
             if (result.collisionBox)
                 content["script_model_collision_boxes"].push_back(jobs[i].name);
+            if (result.physPreset)
+                content["physics_preset_models"].push_back(jobs[i].name);
             materials.merge(result.materials);
             warnings.insert(warnings.end(), result.warnings.begin(), result.warnings.end());
             errors.insert(errors.end(), result.errors.begin(), result.errors.end());

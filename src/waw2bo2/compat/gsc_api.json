@@ -81,6 +81,10 @@
       "doc": "only: the map's has_collectible, which _gameskill (vampire regen, sticks-and-stones damage) and the map's scripts ask. Its stub returned nothing, which the co-op scaling took as Sticks and Stones (player damage halved).",
       "only": ["has_collectible"]
     },
+    "maps\\_collectibles_game": {
+      "doc": "only: morphine_think, which the map's _laststand runs when the host has the morphine collectible (bleedout +1 s per morphine shot, revive on morphine revive). Its helpers come with it.",
+      "only": ["morphine_think"]
+    },
     "maps\\_laststand": {
       "doc": "WaW drives last stand: downs, the revive trigger and HUD, bleedout, pistol and weapons. T6's last stand callback runs the map's _callbackglobal entry (source_player_damage).",
       "glue": {}
@@ -398,6 +402,7 @@
     "triggerfx",
     "setvolfog",
     "visionsetnaked",
+    "visionsetlaststand",
     "playsound",
     "playloopsound",
     "playsoundatposition",

@@ -569,6 +569,21 @@ namespace w2b::pipeline
         std::vector<std::string> overlayVariants;
         for (const auto& entry : overlays)
             overlayVariants.push_back(entry.variant);
+        // the WaW models with a physics preset: script ModelHasPhysPreset (compat waw_modelhasphyspreset) reads them
+        if (const auto assets = projectRoot / "maps/mp/waw/_waw2bo2_assets.gsc"; files::fs::exists(assets))
+        {
+            auto text = files::ReadText(assets);
+            constexpr std::string_view init = "init()\n{";
+            if (const auto start = text.find(init); start != text.npos)
+            {
+                std::string block = "\n    level.waw2bo2_phys_preset_models = [];\n";
+                if (content.contains("physics_preset_models"))
+                    for (const auto& name : content["physics_preset_models"])
+                        block += "    level.waw2bo2_phys_preset_models[" + util::JsonDumpsDefault(gsc::Lower(name.get<std::string>())) + "] = 1;\n";
+                text.insert(start + init.size(), block);
+                files::WriteText(assets, text);
+            }
+        }
         // modelisolation.stage
         const auto modelRenames = models::IsolateModelNames(projectRoot);
         content["model_identities"] = models::RenamesJson(modelRenames);

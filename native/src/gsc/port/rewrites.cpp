@@ -92,6 +92,15 @@ namespace w2b::gsc::port
         return false;
     }
 
+    bool SourceDrivesHelper(const std::string& core, const std::string& name)
+    {
+        const auto& api = Api();
+        if (!api.contains("source_driven") || !api["source_driven"].contains(core))
+            return false;
+        const auto& driven = api["source_driven"][core];
+        return driven.contains("only") && !(driven.contains("glue") && driven["glue"].contains(name));
+    }
+
     std::string PortedPath(const std::string& path)
     {
         const auto p = Norm(path);
