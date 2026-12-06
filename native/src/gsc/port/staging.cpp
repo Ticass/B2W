@@ -2,6 +2,7 @@
 
 #include "core/encoding.h"
 #include "core/files.h"
+#include "core/regex.h"
 #include "gsc/port/generators.h"
 #include "gsc/port/util.h"
 #include "gsc/port/zone_scripts.h"
@@ -9,6 +10,8 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <set>
+#include <sstream>
 
 namespace w2b::gsc::port
 {
@@ -168,6 +171,52 @@ namespace w2b::gsc::port
         for (const auto& file : files::GlobSuffix(root / "clientscripts/mp/waw", ".csc"))
             scripts.push_back(PosixPath(file.lexically_relative(root)));
         return scripts;
+    }
+
+    std::vector<std::string> StageImportedScriptAnimtrees(const fs::path& root, const fs::path& bo2,
+                                                         const std::vector<std::string>& scripts, std::string_view manifest,
+                                                         StageDiagnostics& diagnostics)
+    {
+        static const regex::Regex directive(R"re(#using_animtree\s*\(\s*"([A-Za-z0-9_-]+)"\s*\))re", regex::IGNORECASE);
+        std::set<std::string> packaged;
+        std::istringstream existing{std::string(manifest)};
+        for (std::string line; std::getline(existing, line);)
+            packaged.insert(Lower(PyStrip(line)));
+
+        std::set<std::string> required;
+        for (const auto& script : scripts)
+        {
+            const auto path = Lower(script);
+            if (!StartsWith(path, "maps/mp/waw/") && !StartsWith(path, "clientscripts/mp/waw/"))
+                continue;
+            for (const auto& token : Tokenize(ReadScript(root / files::FromUtf8(script))))
+                if (token.kind == Kind::Directive)
+                    if (const auto match = directive.MatchAt(token.text))
+                        required.insert(Lower((*match)[1]));
+        }
+
+        std::vector<std::string> entries;
+        for (const auto& tree : required)
+        {
+            const auto relative = "animtrees/" + tree + ".atr";
+            const auto entry = "rawfile," + relative;
+            if (packaged.count(entry))
+                continue;
+            const auto destination = root / files::FromUtf8(relative);
+            const auto source = bo2 / "raw" / files::FromUtf8(relative);
+            if (!fs::is_regular_file(destination))
+            {
+                if (!fs::is_regular_file(source))
+                {
+                    diagnostics.errors.push_back("script animtree " + relative + " missing from staging and BO2 raw files");
+                    continue;
+                }
+                fs::create_directories(destination.parent_path());
+                fs::copy_file(source, destination, fs::copy_options::overwrite_existing);
+            }
+            entries.push_back(entry);
+        }
+        return entries;
     }
 
     void RewriteTemplateReferences(const fs::path& root, std::string_view project, StageDiagnostics& diagnostics)
