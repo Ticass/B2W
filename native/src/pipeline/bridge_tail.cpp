@@ -595,6 +595,17 @@ namespace w2b::pipeline
         const auto scripts = gsc::port::MapScripts(projectRoot, project);
         if (hasScripts && bo2Root)
         {
+            // Native trees accepted by the translator must also be available to the game.
+            // Keep generated trees in their existing animation-zone path.
+            gsc::port::StageDiagnostics animtrees;
+            const auto manifest = projectRoot / "mod_extra.zone";
+            const auto existing = fs::exists(manifest) ? files::ReadText(manifest) : std::string{};
+            std::string entries;
+            for (const auto& entry : gsc::port::StageImportedScriptAnimtrees(projectRoot, *bo2Root, scripts, existing, animtrees))
+                entries += entry + "\n";
+            if (!entries.empty())
+                AppendZone(projectRoot, entries);
+            errors.insert(errors.end(), animtrees.errors.begin(), animtrees.errors.end());
             // Validate the completed graph, including owned perk/bootstrap modules
             gsc::port::SetCompatDir(extract::ResourceRoot() / "src/waw2bo2/compat");
             const auto api = gsc::port::T6Api::Load(extract::ResourceRoot() / "src/waw2bo2/compat/t6_script_api.json", stage / "t6api_cache.json");

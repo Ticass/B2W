@@ -11,6 +11,7 @@
 #include "pipeline/geometry_materials.h"
 #include "pipeline/modzone.h"
 #include "gsc/port/rewrites.h"
+#include "gsc/port/staging.h"
 #include "gsc/port/zombiebehavior.h"
 #include "gsc/tokens.h"
 #include "models/identities.h"
@@ -31,6 +32,51 @@
 #include <random>
 
 using namespace w2b::pipeline;
+
+TEST_CASE("Imported script animtrees are staged and listed in mod.ff", "[pipeline]")
+{
+    namespace fs = std::filesystem;
+    using w2b::files::WriteText;
+    using w2b::gsc::port::StageDiagnostics;
+    using w2b::gsc::port::StageImportedScriptAnimtrees;
+    struct Fixture
+    {
+        fs::path root = fs::temp_directory_path() / ("w2b-script-trees-" + std::to_string(std::random_device{}()));
+        bool created = fs::create_directory(root);
+        ~Fixture()
+        {
+            if (created)
+            {
+                std::error_code error;
+                fs::remove_all(root, error);
+            }
+        }
+    } fixture;
+    REQUIRE(fixture.created);
+    const auto root = fixture.root / "stage";
+    const auto bo2 = fixture.root / "bo2";
+    const std::vector<std::string> scripts{"maps/mp/waw/a.gsc", "clientscripts/mp/waw/b.csc", "maps/mp/stock.gsc"};
+    WriteText(root / scripts[0], "#using_animtree( \"vehicles\" );\n// #using_animtree( \"ignored\" );\n"
+                                "/* #using_animtree( \"ignored2\" ); */\n#using_animtree( \"waw2bo2_box\" );\n");
+    WriteText(root / scripts[1], "#using_animtree( \"vehicles\" );\n#using_animtree( \"custom\" );\n");
+    WriteText(root / scripts[2], "#using_animtree( \"stock\" );\n");
+    WriteText(bo2 / "raw/animtrees/vehicles.atr", "vehicle_anim\n");
+    WriteText(bo2 / "raw/animtrees/custom.atr", "stock_anim\n");
+    WriteText(root / "animtrees/custom.atr", "staged_anim\n");
+    WriteText(root / "animtrees/waw2bo2_box.atr", "converted_anim\n");
+    const std::string manifest = "rawfile,animtrees/waw2bo2_box.atr\n";
+    StageDiagnostics diagnostics;
+    const auto entries = StageImportedScriptAnimtrees(root, bo2, scripts, manifest, diagnostics);
+    REQUIRE(diagnostics.errors.empty());
+    REQUIRE(entries == std::vector<std::string>{"rawfile,animtrees/custom.atr", "rawfile,animtrees/vehicles.atr"});
+    CHECK(w2b::files::ReadText(root / "animtrees/vehicles.atr") == "vehicle_anim\n");
+    CHECK(w2b::files::ReadText(root / "animtrees/custom.atr") == "staged_anim\n");
+    CHECK(StageImportedScriptAnimtrees(root, bo2, scripts, manifest + entries[0] + "\n" + entries[1] + "\n", diagnostics).empty());
+    WriteText(root / scripts[1], "#using_animtree( \"missing\" );\n");
+    StageImportedScriptAnimtrees(root, bo2, scripts, manifest, diagnostics);
+    REQUIRE(diagnostics.errors.size() == 1);
+    CHECK(diagnostics.errors.front().find("animtrees/missing.atr") != std::string::npos);
+}
 
 TEST_CASE("Bridge inventory preserves weapon include matching and source names", "[pipeline]")
 {
