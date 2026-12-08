@@ -5,6 +5,7 @@
 #include "gpu.h"
 #include "previews.h"
 #include "launcher/build.h"
+#include "launcher/update.h"
 
 #include <imgui.h>
 
@@ -90,6 +91,15 @@ namespace w2b::ui
         void ChooseSong();
         std::optional<launcher::BuildPaths> Paths(bool quiet = false);
 
+        // ---- updates (updates.cpp)
+        void InitUpdates();
+        void CheckForUpdates(bool manual);
+        void StartUpdate();
+        void CancelUpdate();
+        void RollBack();
+        void PollUpdate(); // on the UI thread: start the updater once the build is staged
+        void StopUpdates();
+
         // ---- drawing (views.cpp)
         void DrawMenu();
         void DrawSidebar(float height);
@@ -101,6 +111,8 @@ namespace w2b::ui
         void DrawBottom(float height);
         void DrawFooter();
         void DrawPreview();
+        void DrawUpdateBanner();
+        void DrawUpdates();
         bool PathRow(const char* label, const std::string& field, float labelWidth);
         bool Input(const char* id, std::string& value, float width = -1.0f);
         bool Button(const char* label, const ImVec2& size = ImVec2(0, 0), bool enabled = true);
@@ -148,5 +160,35 @@ namespace w2b::ui
         Previews previews;
         std::string windowTitle;
         std::string artStatus;
+
+        // updates: the worker checks a channel or downloads and stages its build
+        struct UpdateState
+        {
+            enum class Phase
+            {
+                Idle,
+                Checking,
+                Current,     // the channel offers this build
+                Available,   // build is offered
+                Downloading,
+                Installing,  // extracting beside the folder
+                Ready,       // staged: start the updater and close
+                Failed
+            } phase = Phase::Idle;
+            std::optional<launcher::update::Build> build;
+            launcher::update::Offer offer = launcher::update::Offer::None;
+            std::string message;
+            uint64_t done = 0, total = 0;
+            bool manual = false;  // the user asked: show the result even for a skipped build
+            bool applying = false; // a failure came from Update, not a background check
+        };
+        launcher::update::Preferences updatePrefs;
+        launcher::update::Installed installedBuild;
+        std::optional<std::string> previousLabel; // the build a rollback restores
+        std::mutex updateMutex;
+        UpdateState update;
+        std::thread updateWorker;
+        std::atomic<bool> updateRunning{false}, updateCancel{false};
+        bool bannerHidden = false, updaterStarted = false;
     };
 } // namespace w2b::ui

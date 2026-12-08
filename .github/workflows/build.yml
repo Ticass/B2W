@@ -12,6 +12,11 @@ on:
         required: false
         type: string
         default: ''
+      channel:
+        description: Release channel the build is published on (stable, nightly, test); empty for an unpublished build. The launcher's updater compares it and the commit.
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -22,6 +27,8 @@ jobs:
     timeout-minutes: 120
     env:
       W2B_BUILD_LABEL: ${{ inputs.label }}
+      W2B_BUILD_CHANNEL: ${{ inputs.channel }}
+      W2B_BUILD_COMMIT: ${{ inputs.ref }}
     defaults:
       run:
         shell: pwsh
@@ -78,21 +85,19 @@ jobs:
           $bundle = 'work/desktop_dist/WawConverter'
           & "$bundle/waw2bo2n.exe" 2>&1 | Out-Null
           if ($LASTEXITCODE -ne 2) { throw "waw2bo2n usage exited $LASTEXITCODE" }
+          foreach ($file in 'B2W.exe', 'B2WUpdate.exe', 'build-info.json', 'package-files.txt') {
+            if (-not (Test-Path -LiteralPath "$bundle/$file")) { throw "the package has no $file" }
+          }
           $ledger = New-Item -ItemType Directory -Force work/smoke_ledger
           & "$bundle/waw2bo2n.exe" knowledge-report --ledger $ledger.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Record provenance and checksum
-        env:
-          SOURCE_SHA: ${{ inputs.ref }}
         run: |
           $archive = 'work/desktop_dist/WawConverter-Windows.zip'
           $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
           "$digest  WawConverter-Windows.zip" | Set-Content "$archive.sha256" -Encoding utf8NoBOM
-          @{
-            commit = $env:SOURCE_SHA
-            repository = '${{ github.repository }}'
-            run = '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
-          } | ConvertTo-Json | Set-Content work/desktop_dist/build-info.json -Encoding utf8NoBOM
+          # the same provenance the package carries (package_windows.ps1 wrote it from W2B_BUILD_*)
+          Copy-Item work/desktop_dist/WawConverter/build-info.json work/desktop_dist/build-info.json
       - uses: actions/upload-artifact@v4
         with:
           name: windows-package
@@ -130,7 +135,7 @@ jobs:
           tar -xzf work/linux_dist/WawConverter-Linux-x86_64.tar.gz -C work/extracted
           cd work/extracted/WawConverter-Linux
           test -x WawConverter && test -x WawConverter.CLI
-          test -f B2W.exe && test -f waw2bo2n.exe && test -f src/waw2bo2/compat/gsc_api.json
+          test -f B2W.exe && test -f B2WUpdate.exe && test -f waw2bo2n.exe && test -f src/waw2bo2/compat/gsc_api.json && test -s build-info.json
       - uses: actions/upload-artifact@v4
         with:
           name: linux-package

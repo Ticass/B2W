@@ -165,10 +165,27 @@ def testing_message(repo: str, run_id: int, token: str) -> dict[str, Any]:
         raise RuntimeError("Testing build is missing unexpired Windows or Linux artifacts")
 
     build_url = f"https://github.com/{repo}/actions/runs/{run_id}"
+    # ci.yml publishes each test build as the public prerelease test-<run number>, its notes naming the
+    # built commit (the tag may sit on the default branch); link it when it holds this run's packages,
+    # else the run's artifacts.
+    release = request_json(f"{API}/repos/{repo}/releases/tags/test-{run.get('run_number')}", token)
+    assets = {}
+    head_sha = run.get("head_sha") or ""
+    if (release and not release.get("draft") and release.get("prerelease")
+            and head_sha and f"`{head_sha}`" in (release.get("body") or "")):
+        assets = {asset.get("name"): asset for asset in release.get("assets", [])}
     downloads = []
-    for label, name in (("Windows", "windows-package"), ("Linux", "linux-package")):
-        artifact_id = int(artifacts[name]["id"])
-        downloads.append(f"[{label} download]({build_url}/artifacts/{artifact_id})")
+    public = all(name in assets for name in ("WawConverter-Windows.zip", "WawConverter-Linux-x86_64.tar.gz"))
+    if public:
+        for label, name in (("Windows", "WawConverter-Windows.zip"), ("Linux", "WawConverter-Linux-x86_64.tar.gz")):
+            downloads.append(f"[{label} download]({assets[name]['browser_download_url']})")
+        retention = ("No login needed. The newest test builds stay downloadable and can be picked "
+                     "with the launcher's Test build update channel. ")
+    else:
+        for label, name in (("Windows", "windows-package"), ("Linux", "linux-package")):
+            artifact_id = int(artifacts[name]["id"])
+            downloads.append(f"[{label} download]({build_url}/artifacts/{artifact_id})")
+        retention = "Requires a GitHub login to download. Artifacts are retained for 14 days. "
     branch = str(run.get("head_branch", "testing")).replace("`", "").replace("@", "＠")[:200]
     sha = str(run.get("head_sha", ""))[:7]
     return {
@@ -180,8 +197,7 @@ def testing_message(repo: str, run_id: int, token: str) -> dict[str, Any]:
             "description": f"Windows and Linux builds passed.\nBranch `{branch}` · commit `{sha}`",
             "color": 0x5899DA,
             "fields": [{"name": "Downloads", "value": " · ".join(downloads)},
-                       {"name": "Testing build", "value": "Requires a GitHub login to download. "
-                        "Artifacts are retained for 14 days. This is a testing build; "
+                       {"name": "Testing build", "value": retention + "This is a testing build; "
                         "stable and nightly releases are listed separately."}],
             "footer": {"text": "WawConverter · testing build announcement"},
             "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),

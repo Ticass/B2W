@@ -116,6 +116,17 @@ namespace w2b::launcher
         return label.empty() ? std::string("Local build ") + W2B_VERSION : label;
     }
 
+    std::string BuildChannel()
+    {
+        const std::string channel = W2B_BUILD_CHANNEL;
+        return channel.empty() ? "local" : channel;
+    }
+
+    std::string BuildCommit()
+    {
+        return W2B_BUILD_COMMIT;
+    }
+
     fs::path CreateBundle(const Settings& settings, const std::string& console, const std::string& error)
     {
         std::error_code ec;
@@ -169,6 +180,8 @@ namespace w2b::launcher
         util::Json summary = util::Json::object();
         summary["version"] = Version();
         summary["build"] = BuildLabel();
+        summary["channel"] = BuildChannel();
+        summary["commit"] = BuildCommit();
         summary["platform"] = Platform();
         summary["error"] = error;
         summary["settings"] = settings.ToJson();

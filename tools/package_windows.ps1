@@ -57,7 +57,21 @@ New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 # the launcher and the converter
 Copy-Into 'native/build/B2W.exe' 'B2W.exe'
 Copy-Into 'native/build/waw2bo2n.exe' 'waw2bo2n.exe'
+# the updater B2W starts to replace this folder (native/src/updater)
+Copy-Into 'native/build/B2WUpdate.exe' 'B2WUpdate.exe'
 Copy-Into 'VERSION'
+# which build this is, for the updater and support: CI sets W2B_BUILD_* (build.yml), a local package says "local"
+$commit = $env:W2B_BUILD_COMMIT
+if (-not $commit) { $commit = (git -C $root rev-parse HEAD 2>$null) }
+$info = [ordered]@{
+    channel    = $(if ($env:W2B_BUILD_CHANNEL) { $env:W2B_BUILD_CHANNEL } else { 'local' })
+    label      = [string]$env:W2B_BUILD_LABEL
+    version    = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -TotalCount 1).Trim()
+    commit     = [string]$commit
+    repository = [string]$env:GITHUB_REPOSITORY
+    run        = $(if ($env:GITHUB_RUN_ID) { "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" } else { '' })
+}
+[IO.File]::WriteAllText((Join-Path $bundle 'build-info.json'), ($info | ConvertTo-Json) + "`n", [Text.UTF8Encoding]::new($false))
 # the converter's data and native tools, at their checkout paths
 Copy-Into 'src/waw2bo2/compat'
 Copy-Into 'tools/bin/xaudio_wma_decoder.exe'
@@ -129,6 +143,11 @@ $t6Files = git -C $root ls-files $prefix | ForEach-Object { $_.Substring($prefix
 if ($LASTEXITCODE) { throw 'git ls-files failed for vendor/OpenAssetToolsT6' }
 New-SourceArchive (Join-Path $root 'vendor/OpenAssetToolsT6') $t6Files (Join-Path $source 'OpenAssetTools-T6.zip')
 foreach ($name in 'xaudio_wma_decoder.cpp', 'build_audio_decoder.ps1', 'restore_native.ps1', 'package_windows.ps1') { Copy-Into "tools/$name" "source/$name" }
+
+# the package's own top-level entries: an update replaces these and keeps anything else
+# a user (or the Linux package's launchers) put beside them
+$entries = @(Get-ChildItem -LiteralPath $bundle -Force | ForEach-Object Name) + 'package-files.txt' | Sort-Object -Unique
+[IO.File]::WriteAllText((Join-Path $bundle 'package-files.txt'), ($entries -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
 
 $zip = Join-Path $Output 'WawConverter-Windows.zip'
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }

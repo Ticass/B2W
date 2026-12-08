@@ -104,6 +104,7 @@ jobs:
     with:
       ref: ${{ needs.resolve.outputs.sha }}
       label: ${{ needs.resolve.outputs.label }}
+      channel: ${{ needs.resolve.outputs.nightly == 'true' && 'nightly' || 'stable' }}
 
   publish:
     needs: [resolve, packages]
@@ -120,6 +121,11 @@ jobs:
       SOURCE_SHA: ${{ needs.resolve.outputs.sha }}
       NIGHTLY: ${{ needs.resolve.outputs.nightly }}
     steps:
+      # the released commit's tools (publish_channel.ps1)
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: '*-package'
@@ -154,6 +160,12 @@ jobs:
           gh release edit "$RELEASE_TAG" --draft=false "${flags[@]}"
           url=$(gh release view "$RELEASE_TAG" --json url --jq .url)
           printf 'Published [%s](%s) from `%s`.\n' "$RELEASE_TAG" "$url" "$SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Point the update channel at this release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$NIGHTLY" == true ]]; then args=(-Channel nightly -Branch main); else args=(-Channel stable); fi
+          pwsh -NoProfile -File tools/publish_channel.ps1 "${args[@]}" -Tag "$RELEASE_TAG" -Assets assets >> "$GITHUB_STEP_SUMMARY"
 
   announce:
     needs: [resolve, publish]

@@ -1,9 +1,12 @@
 // Launcher services: process streaming, cancellation, naming rules.
 #include "launcher/build.h"
 #include "launcher/diagnostics.h"
+#include "launcher/update.h"
+#include "core/zipwrite.h"
 #include "core/zip.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -129,5 +132,150 @@ TEST_CASE("a warm rebuild knows when an older converter build extracted the map'
     CHECK(OlderMapCache(settings).empty());
     stamp(R"({"extracted_by": {"nazi_zombie_cache.ff": ")" + BuildLabel() + R"(", "mod.ff": "Test build #200"}})");
     CHECK(OlderMapCache(settings) == std::vector<std::string>{"Test build #200"});
+    fs::remove_all(root);
+}
+
+namespace
+{
+    namespace u = w2b::launcher::update;
+
+    std::string Slurp(const std::filesystem::path& path)
+    {
+        std::ifstream stream(path, std::ios::binary);
+        std::stringstream text;
+        text << stream.rdbuf();
+        return text.str();
+    }
+
+    void Put(const std::filesystem::path& path, const std::string& text)
+    {
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path, std::ios::binary) << text;
+    }
+
+    const char* CHANNEL_FILE = R"({"schema": 1, "channel": "nightly", "label": "Nightly 2026-12-08", "version": "0.2.16",
+        "commit": "0123456789abcdef0123456789abcdef01234567", "branch": "main", "tag": "nightly-2026-12-08-9",
+        "published": "2026-12-08T05:10:00Z", "run": 9, "notes_url": "https://example.test/notes",
+        "packages": {"windows": {"name": "WawConverter-Windows.zip", "url": "https://example.test/w.zip",
+            "sha256": "ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789", "size": 1234},
+            "linux": {"name": "WawConverter-Linux-x86_64.tar.gz", "url": "https://example.test/l.tgz",
+            "sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789", "size": 99}}})";
+} // namespace
+
+TEST_CASE("an update channel file names the build and its Windows package")
+{
+    const auto build = u::ParseBuild(CHANNEL_FILE);
+    CHECK(build.channel == "nightly");
+    CHECK(build.label == "Nightly 2026-12-08");
+    CHECK(build.commit == "0123456789abcdef0123456789abcdef01234567");
+    CHECK(build.notesUrl == "https://example.test/notes");
+    CHECK(build.windows.url == "https://example.test/w.zip");
+    CHECK(build.windows.size == 1234);
+    CHECK(build.windows.sha256 == "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789");
+
+    std::string newer = CHANNEL_FILE;
+    newer.replace(newer.find("\"schema\": 1"), 11, "\"schema\": 2");
+    CHECK_THROWS_WITH(u::ParseBuild(newer), "the channel file needs a newer launcher (schema 2)");
+    CHECK_THROWS(u::ParseBuild("<html>rate limited</html>"));
+    CHECK_THROWS(u::ParseBuild(R"({"schema": 1, "channel": "test", "commit": "abc", "packages": {}})"));
+}
+
+TEST_CASE("a channel build is offered when its commit differs")
+{
+    const auto build = u::ParseBuild(CHANNEL_FILE);
+    u::Installed installed;
+    installed.channel = "nightly";
+    installed.commit = build.commit;
+    CHECK(u::Compare(installed, build) == u::Offer::None);
+    installed.commit = "1111111111111111111111111111111111111111";
+    CHECK(u::Compare(installed, build) == u::Offer::Update);
+    installed.channel = "stable";
+    CHECK(u::Compare(installed, build) == u::Offer::Switch);
+
+    u::Preferences preferences;
+    CHECK(u::SelectedChannel(preferences, installed) == "stable");
+    preferences.channel = "test";
+    CHECK(u::SelectedChannel(preferences, installed) == "test");
+    preferences.channel = "bogus";
+    installed.channel = "local";
+    CHECK(u::SelectedChannel(preferences, installed) == "stable");
+}
+
+TEST_CASE("a downloaded package is unpacked without its top folder and checked")
+{
+    namespace fs = std::filesystem;
+    const auto root = Temp("stage");
+    fs::remove_all(root);
+    const auto zipPath = root / "package.zip";
+    fs::create_directories(root);
+    {
+        w2b::zip::Writer writer(zipPath);
+        writer.Add("WawConverter/B2W.exe", "launcher");
+        writer.Add("WawConverter/B2WUpdate.exe", "updater");
+        writer.Add("WawConverter/build-info.json", R"({"channel": "test", "label": "Test build #9", "commit": "abc123"})");
+        writer.Add("WawConverter/tools/bin/decoder.exe", "decoder");
+        writer.Close();
+    }
+    const auto staged = root / "WawConverter.new";
+    u::Stage(zipPath, staged, "abc123");
+    CHECK(Slurp(staged / "B2W.exe") == "launcher");
+    CHECK(Slurp(staged / "tools" / "bin" / "decoder.exe") == "decoder");
+    CHECK(u::FolderLabel(staged) == "Test build #9");
+    CHECK_THROWS_WITH(u::Stage(zipPath, staged, "fff999"), "the package is build abc123, not the channel's fff999");
+
+    const auto evil = root / "evil.zip";
+    {
+        w2b::zip::Writer writer(evil);
+        writer.Add("WawConverter/B2W.exe", "launcher");
+        writer.Add("WawConverter/../outside.txt", "no");
+        writer.Close();
+    }
+    CHECK_THROWS(u::Stage(evil, root / "evil", ""));
+    CHECK_FALSE(fs::exists(root / "outside.txt"));
+    fs::remove_all(root);
+}
+
+TEST_CASE("an update swaps the folder, keeps the user's files and the build before")
+{
+    namespace fs = std::filesystem;
+    const auto root = Temp("swap");
+    fs::remove_all(root);
+    const auto install = root / "WawConverter";
+    Put(install / "B2W.exe", "old");
+    Put(install / "retired.dll", "old only");
+    Put(install / "package-files.txt", "B2W.exe\nretired.dll\npackage-files.txt\n");
+    Put(install / "build-info.json", R"({"label": "Nightly 1"})");
+    Put(install / "WawConverter", "#!/bin/sh linux launcher");
+    Put(install / "builds" / "map" / "mod.ff", "user build");
+    Put(u::PreviousFolder(install) / "B2W.exe", "older");
+
+    const auto incoming = u::StagingFolder(install);
+    Put(incoming / "B2W.exe", "new");
+    Put(incoming / "package-files.txt", "B2W.exe\nbuild-info.json\npackage-files.txt\n");
+    Put(incoming / "build-info.json", R"({"label": "Nightly 2"})");
+
+    std::vector<std::string> log;
+    u::Swap(install, incoming, [&](const std::string& line) { log.push_back(line); });
+    CHECK(Slurp(install / "B2W.exe") == "new");
+    CHECK_FALSE(fs::exists(install / "retired.dll"));
+    CHECK(Slurp(install / "WawConverter") == "#!/bin/sh linux launcher");
+    CHECK(Slurp(install / "builds" / "map" / "mod.ff") == "user build");
+    CHECK_FALSE(fs::exists(incoming));
+    CHECK(Slurp(u::PreviousFolder(install) / "B2W.exe") == "old");
+    CHECK(Slurp(u::PreviousFolder(install) / "retired.dll") == "old only");
+    CHECK(u::FolderLabel(u::PreviousFolder(install)) == "Nightly 1");
+    CHECK_FALSE(log.empty());
+
+    // a rollback is the same swap the other way: the newer build becomes the previous one
+    u::Swap(install, u::PreviousFolder(install), [](const std::string&) {});
+    CHECK(Slurp(install / "B2W.exe") == "old");
+    CHECK(Slurp(install / "builds" / "map" / "mod.ff") == "user build");
+    CHECK(Slurp(install / "WawConverter") == "#!/bin/sh linux launcher");
+    CHECK(Slurp(u::PreviousFolder(install) / "B2W.exe") == "new");
+    CHECK(u::FolderLabel(install) == "Nightly 1");
+
+    // a missing incoming folder changes nothing
+    CHECK_THROWS(u::Swap(install, root / "nothing", [](const std::string&) {}));
+    CHECK(Slurp(install / "B2W.exe") == "old");
     fs::remove_all(root);
 }

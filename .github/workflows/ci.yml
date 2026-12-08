@@ -32,3 +32,66 @@ jobs:
     with:
       ref: ${{ github.sha }}
       label: 'Test build #${{ github.run_number }}'
+      channel: test
+
+  # A public prerelease per test build (Actions artifacts need a GitHub login),
+  # the test update channel pointed at it, and only the newest few kept.
+  publish:
+    needs: packages
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: test-${{ github.run_number }}
+      RELEASE_NAME: 'Test build #${{ github.run_number }}'
+      SOURCE_SHA: ${{ github.sha }}
+      BRANCH: ${{ github.ref_name }}
+      KEEP: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-package'
+          merge-multiple: true
+          path: assets
+      - name: Verify release assets
+        working-directory: assets
+        run: |
+          sha256sum --check WawConverter-Windows.zip.sha256
+          sha256sum --check WawConverter-Linux-x86_64.tar.gz.sha256
+          test -s build-info.json
+      - name: Publish the test build
+        run: |
+          set -euo pipefail
+          {
+            printf 'Test build from the unmerged fix branch `%s` at commit `%s`. ' "$BRANCH" "$SOURCE_SHA"
+            printf 'It may break things; stable and nightly releases are the recommended downloads.\n\n'
+            printf 'Build run: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GH_REPO" "$GITHUB_RUN_ID"
+          } > notes.md
+          existing=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')
+          if ! grep -Fxq -- "$RELEASE_TAG" <<< "$existing"; then
+            # GITHUB_TOKEN may not tag a commit that changes .github/workflows (that needs the workflows
+            # permission it cannot have): such a build's tag goes on the default branch; its notes name the built commit.
+            gh release create "$RELEASE_TAG" --target "$SOURCE_SHA" --title "$RELEASE_NAME" --notes-file notes.md --draft --prerelease --latest=false ||
+              gh release create "$RELEASE_TAG" --title "$RELEASE_NAME" --notes-file notes.md --draft --prerelease --latest=false
+          fi
+          gh release upload "$RELEASE_TAG" assets/* --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
+          url=$(gh release view "$RELEASE_TAG" --json url --jq .url)
+          printf 'Published [%s](%s) from `%s` (%s).\n' "$RELEASE_TAG" "$url" "$SOURCE_SHA" "$BRANCH" >> "$GITHUB_STEP_SUMMARY"
+      - name: Point the test update channel at this build
+        run: pwsh -NoProfile -File tools/publish_channel.ps1 -Channel test -Tag "$RELEASE_TAG" -Assets assets -Branch "$BRANCH" >> "$GITHUB_STEP_SUMMARY"
+      - name: Delete all but the newest test builds
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name | test("^test-[0-9]+$")) | .tag_name' \
+            | sort -t- -k2 -rn | tail -n +$((KEEP + 1)) | while read -r tag; do
+              gh release delete "$tag" --yes --cleanup-tag
+              echo "Deleted old test build $tag" >> "$GITHUB_STEP_SUMMARY"
+            done
