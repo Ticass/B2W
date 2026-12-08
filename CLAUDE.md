@@ -28,6 +28,13 @@ players and answers engine callbacks.
 - Generic converter rules only, never per-map patches. Details: `GUIDELINES.MD` section 0,
   `docs/CONVERT_THE_WHOLE_MAP.md`.
 
+## Reverse engineering with the IDA MCP
+
+- **Never convert number bases yourself** (hex, decimal, offsets, flags, sizes): use the
+  `int_convert` MCP tool whenever a conversion is needed.
+- **Derive every conclusion from actual analysis** (decompiled code, disassembly, xrefs, data
+  reads), never from assumptions. Name the function or instruction a rule comes from.
+
 ## Workspace
 
 - One checkout: `C:\WawConverter`. No extra worktrees or local copies (GitHub is the backup).
