@@ -42,7 +42,7 @@ class ReleaseAnnouncementTests(unittest.TestCase):
     def test_testing_announcement_links_to_exact_completed_run_artifacts(self, request):
         request.side_effect = [self.completed_run(), {"artifacts": [
             {"name": "windows-package", "id": 101, "expired": False},
-            {"name": "linux-package", "id": 102, "expired": False}]}]
+            {"name": "linux-package", "id": 102, "expired": False}]}, None]
         payload = testing_message("owner/repo", 7, "token")
         embed = payload["embeds"][0]
         self.assertEqual(embed["title"], "New testing build #42")
@@ -50,8 +50,38 @@ class ReleaseAnnouncementTests(unittest.TestCase):
         downloads = embed["fields"][0]["value"]
         self.assertIn("/runs/7/artifacts/101", downloads)
         self.assertIn("/runs/7/artifacts/102", downloads)
+        self.assertIn("Requires a GitHub login", embed["fields"][1]["value"])
         self.assertEqual(payload["allowed_mentions"], {"parse": []})
         self.assertIn("`main`", embed["description"])
+        self.assertTrue(request.call_args.args[0].endswith("/releases/tags/test-42"))
+
+    def public_release(self, **changes):
+        return {"draft": False, "prerelease": True, "target_commitish": "a" * 40, "assets": [
+            {"name": "WawConverter-Windows.zip", "browser_download_url": "https://example.test/win.zip"},
+            {"name": "WawConverter-Linux-x86_64.tar.gz", "browser_download_url": "https://example.test/linux.tar.gz"}],
+            **changes}
+
+    @patch("services.discord_support.release_announcement.request_json")
+    def test_testing_announcement_links_the_public_test_release(self, request):
+        artifacts = {"artifacts": [{"name": "windows-package", "id": 101, "expired": False},
+                                   {"name": "linux-package", "id": 102, "expired": False}]}
+        request.side_effect = [self.completed_run(), artifacts, self.public_release()]
+        embed = testing_message("owner/repo", 7, "token")["embeds"][0]
+        downloads = embed["fields"][0]["value"]
+        self.assertIn("https://example.test/win.zip", downloads)
+        self.assertIn("https://example.test/linux.tar.gz", downloads)
+        self.assertNotIn("/artifacts/", downloads)
+        self.assertIn("No login needed", embed["fields"][1]["value"])
+
+    @patch("services.discord_support.release_announcement.request_json")
+    def test_testing_ignores_a_release_of_another_commit_or_a_draft(self, request):
+        artifacts = {"artifacts": [{"name": "windows-package", "id": 101, "expired": False},
+                                   {"name": "linux-package", "id": 102, "expired": False}]}
+        for changes in ({"target_commitish": "b" * 40}, {"draft": True}):
+            with self.subTest(changes=changes):
+                request.side_effect = [self.completed_run(), artifacts, self.public_release(**changes)]
+                downloads = testing_message("owner/repo", 7, "token")["embeds"][0]["fields"][0]["value"]
+                self.assertIn("/runs/7/artifacts/101", downloads)
 
     @patch("services.discord_support.release_announcement.request_json")
     def test_testing_rejects_failed_pull_request_foreign_and_other_workflow_runs(self, request):

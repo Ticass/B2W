@@ -119,6 +119,8 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       ref: ${{ needs.promote.outputs.sha }}
+      label: Stable ${{ needs.promote.outputs.version }}
+      channel: stable
 
   publish:
     needs: [promote, packages]
@@ -167,6 +169,8 @@ jobs:
           gh release edit "$RELEASE_TAG" --draft=false --latest
           url=$(gh release view "$RELEASE_TAG" --json url --jq .url)
           printf 'Published [%s](%s) from `%s` (%s).\n' "$RELEASE_TAG" "$url" "$SOURCE_SHA" "$NIGHTLY_TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: Point the stable update channel at this release
+        run: pwsh -NoProfile -File tools/publish_channel.ps1 -Channel stable -Tag "$RELEASE_TAG" -Assets assets >> "$GITHUB_STEP_SUMMARY"
 
   sync-main:
     # Carry the version bump and changelog section back to main for review.

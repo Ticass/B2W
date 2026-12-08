@@ -58,6 +58,18 @@ New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 Copy-Into 'native/build/B2W.exe' 'B2W.exe'
 Copy-Into 'native/build/waw2bo2n.exe' 'waw2bo2n.exe'
 Copy-Into 'VERSION'
+# which build this is, for the updater and support: CI sets W2B_BUILD_* (build.yml), a local package says "local"
+$commit = $env:W2B_BUILD_COMMIT
+if (-not $commit) { $commit = (git -C $root rev-parse HEAD 2>$null) }
+$info = [ordered]@{
+    channel    = $(if ($env:W2B_BUILD_CHANNEL) { $env:W2B_BUILD_CHANNEL } else { 'local' })
+    label      = [string]$env:W2B_BUILD_LABEL
+    version    = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -TotalCount 1).Trim()
+    commit     = [string]$commit
+    repository = [string]$env:GITHUB_REPOSITORY
+    run        = $(if ($env:GITHUB_RUN_ID) { "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" } else { '' })
+}
+[IO.File]::WriteAllText((Join-Path $bundle 'build-info.json'), ($info | ConvertTo-Json) + "`n", [Text.UTF8Encoding]::new($false))
 # the converter's data and native tools, at their checkout paths
 Copy-Into 'src/waw2bo2/compat'
 Copy-Into 'tools/bin/xaudio_wma_decoder.exe'
