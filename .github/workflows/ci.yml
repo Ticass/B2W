@@ -76,7 +76,10 @@ jobs:
           } > notes.md
           existing=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')
           if ! grep -Fxq -- "$RELEASE_TAG" <<< "$existing"; then
-            gh release create "$RELEASE_TAG" --target "$SOURCE_SHA" --title "$RELEASE_NAME" --notes-file notes.md --draft --prerelease --latest=false
+            # GITHUB_TOKEN may not tag a commit that changes .github/workflows (that needs the workflows
+            # permission it cannot have): such a build's tag goes on the default branch; its notes name the built commit.
+            gh release create "$RELEASE_TAG" --target "$SOURCE_SHA" --title "$RELEASE_NAME" --notes-file notes.md --draft --prerelease --latest=false ||
+              gh release create "$RELEASE_TAG" --title "$RELEASE_NAME" --notes-file notes.md --draft --prerelease --latest=false
           fi
           gh release upload "$RELEASE_TAG" assets/* --clobber
           gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false

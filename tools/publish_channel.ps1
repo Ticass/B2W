@@ -71,7 +71,8 @@ try {
     if ($tags -notcontains $holder) {
         $notes = "Update channel pointers read by the launcher's updater (stable.json, nightly.json, test.json). " +
             'Not a download: each file names the release that channel currently offers.'
-        gh release create $holder --target $info.commit --title 'Update channels' --notes $notes --prerelease --latest=false
+        # no --target: the tag only anchors the files (on the default branch; GITHUB_TOKEN cannot tag a commit that changes workflows)
+        gh release create $holder --title 'Update channels' --notes $notes --prerelease --latest=false
         # another channel's publish job may have created it at the same moment
         if ($LASTEXITCODE -and ((gh api --paginate "repos/$Repo/releases" --jq '.[].tag_name') -notcontains $holder)) {
             throw "could not create the $holder release"

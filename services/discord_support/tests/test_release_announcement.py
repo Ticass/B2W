@@ -56,7 +56,7 @@ class ReleaseAnnouncementTests(unittest.TestCase):
         self.assertTrue(request.call_args.args[0].endswith("/releases/tags/test-42"))
 
     def public_release(self, **changes):
-        return {"draft": False, "prerelease": True, "target_commitish": "a" * 40, "assets": [
+        return {"draft": False, "prerelease": True, "body": "Test build at commit `" + "a" * 40 + "`.", "assets": [
             {"name": "WawConverter-Windows.zip", "browser_download_url": "https://example.test/win.zip"},
             {"name": "WawConverter-Linux-x86_64.tar.gz", "browser_download_url": "https://example.test/linux.tar.gz"}],
             **changes}
@@ -77,7 +77,7 @@ class ReleaseAnnouncementTests(unittest.TestCase):
     def test_testing_ignores_a_release_of_another_commit_or_a_draft(self, request):
         artifacts = {"artifacts": [{"name": "windows-package", "id": 101, "expired": False},
                                    {"name": "linux-package", "id": 102, "expired": False}]}
-        for changes in ({"target_commitish": "b" * 40}, {"draft": True}):
+        for changes in ({"body": "Test build at commit `" + "b" * 40 + "`."}, {"draft": True}):
             with self.subTest(changes=changes):
                 request.side_effect = [self.completed_run(), artifacts, self.public_release(**changes)]
                 downloads = testing_message("owner/repo", 7, "token")["embeds"][0]["fields"][0]["value"]

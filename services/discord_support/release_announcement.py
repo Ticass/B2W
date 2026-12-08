@@ -165,12 +165,14 @@ def testing_message(repo: str, run_id: int, token: str) -> dict[str, Any]:
         raise RuntimeError("Testing build is missing unexpired Windows or Linux artifacts")
 
     build_url = f"https://github.com/{repo}/actions/runs/{run_id}"
-    # ci.yml publishes each test build as the public prerelease test-<run number>;
-    # link it when it holds this run's packages, else the run's artifacts.
+    # ci.yml publishes each test build as the public prerelease test-<run number>, its notes naming the
+    # built commit (the tag may sit on the default branch); link it when it holds this run's packages,
+    # else the run's artifacts.
     release = request_json(f"{API}/repos/{repo}/releases/tags/test-{run.get('run_number')}", token)
     assets = {}
+    head_sha = run.get("head_sha") or ""
     if (release and not release.get("draft") and release.get("prerelease")
-            and release.get("target_commitish") == run.get("head_sha")):
+            and head_sha and f"`{head_sha}`" in (release.get("body") or "")):
         assets = {asset.get("name"): asset for asset in release.get("assets", [])}
     downloads = []
     public = all(name in assets for name in ("WawConverter-Windows.zip", "WawConverter-Linux-x86_64.tar.gz"))
