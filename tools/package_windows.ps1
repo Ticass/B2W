@@ -57,6 +57,8 @@ New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 # the launcher and the converter
 Copy-Into 'native/build/B2W.exe' 'B2W.exe'
 Copy-Into 'native/build/waw2bo2n.exe' 'waw2bo2n.exe'
+# the updater B2W starts to replace this folder (native/src/updater)
+Copy-Into 'native/build/B2WUpdate.exe' 'B2WUpdate.exe'
 Copy-Into 'VERSION'
 # which build this is, for the updater and support: CI sets W2B_BUILD_* (build.yml), a local package says "local"
 $commit = $env:W2B_BUILD_COMMIT
@@ -141,6 +143,11 @@ $t6Files = git -C $root ls-files $prefix | ForEach-Object { $_.Substring($prefix
 if ($LASTEXITCODE) { throw 'git ls-files failed for vendor/OpenAssetToolsT6' }
 New-SourceArchive (Join-Path $root 'vendor/OpenAssetToolsT6') $t6Files (Join-Path $source 'OpenAssetTools-T6.zip')
 foreach ($name in 'xaudio_wma_decoder.cpp', 'build_audio_decoder.ps1', 'restore_native.ps1', 'package_windows.ps1') { Copy-Into "tools/$name" "source/$name" }
+
+# the package's own top-level entries: an update replaces these and keeps anything else
+# a user (or the Linux package's launchers) put beside them
+$entries = @(Get-ChildItem -LiteralPath $bundle -Force | ForEach-Object Name) + 'package-files.txt' | Sort-Object -Unique
+[IO.File]::WriteAllText((Join-Path $bundle 'package-files.txt'), ($entries -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
 
 $zip = Join-Path $Output 'WawConverter-Windows.zip'
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }

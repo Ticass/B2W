@@ -85,6 +85,9 @@ jobs:
           $bundle = 'work/desktop_dist/WawConverter'
           & "$bundle/waw2bo2n.exe" 2>&1 | Out-Null
           if ($LASTEXITCODE -ne 2) { throw "waw2bo2n usage exited $LASTEXITCODE" }
+          foreach ($file in 'B2W.exe', 'B2WUpdate.exe', 'build-info.json', 'package-files.txt') {
+            if (-not (Test-Path -LiteralPath "$bundle/$file")) { throw "the package has no $file" }
+          }
           $ledger = New-Item -ItemType Directory -Force work/smoke_ledger
           & "$bundle/waw2bo2n.exe" knowledge-report --ledger $ledger.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -132,7 +135,7 @@ jobs:
           tar -xzf work/linux_dist/WawConverter-Linux-x86_64.tar.gz -C work/extracted
           cd work/extracted/WawConverter-Linux
           test -x WawConverter && test -x WawConverter.CLI
-          test -f B2W.exe && test -f waw2bo2n.exe && test -f src/waw2bo2/compat/gsc_api.json && test -s build-info.json
+          test -f B2W.exe && test -f B2WUpdate.exe && test -f waw2bo2n.exe && test -f src/waw2bo2/compat/gsc_api.json && test -s build-info.json
       - uses: actions/upload-artifact@v4
         with:
           name: linux-package

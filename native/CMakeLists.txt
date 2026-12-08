@@ -220,7 +220,7 @@ foreach(field LABEL CHANNEL COMMIT)
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/w2b_build_label.h"
      CONTENT "#pragma once\n#define W2B_BUILD_LABEL \"@W2B_BUILD_LABEL_C@\"\n#define W2B_BUILD_CHANNEL \"@W2B_BUILD_CHANNEL_C@\"\n#define W2B_BUILD_COMMIT \"@W2B_BUILD_COMMIT_C@\"\n" @ONLY)
-add_library(w2b_launcher STATIC src/launcher/settings.cpp src/launcher/images.cpp src/launcher/build.cpp src/launcher/diagnostics.cpp)
+add_library(w2b_launcher STATIC src/launcher/settings.cpp src/launcher/images.cpp src/launcher/build.cpp src/launcher/diagnostics.cpp src/launcher/update.cpp)
 target_link_libraries(w2b_launcher PUBLIC w2b_core)
 target_compile_definitions(w2b_launcher PRIVATE W2B_VERSION="${W2B_VERSION}")
 target_include_directories(w2b_launcher PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -231,8 +231,12 @@ add_library(w2b_imgui STATIC ${IMGUI_DIR}/imgui.cpp ${IMGUI_DIR}/imgui_draw.cpp 
     ${IMGUI_DIR}/backends/imgui_impl_win32.cpp ${IMGUI_DIR}/backends/imgui_impl_dx11.cpp)
 target_include_directories(w2b_imgui PUBLIC ${IMGUI_DIR} ${IMGUI_DIR}/backends)
 target_compile_definitions(w2b_imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
-add_executable(B2W WIN32 src/app.manifest src/ui/main.cpp src/ui/app.cpp src/ui/views.cpp src/ui/theme.cpp src/ui/gpu.cpp src/ui/shell.cpp src/ui/previews.cpp)
+add_executable(B2W WIN32 src/app.manifest src/ui/main.cpp src/ui/app.cpp src/ui/views.cpp src/ui/theme.cpp src/ui/gpu.cpp src/ui/shell.cpp src/ui/previews.cpp src/ui/updates.cpp)
 target_link_libraries(B2W PRIVATE w2b_launcher w2b_imgui d3d11 dxgi d3dcompiler dwmapi)
+# the updater B2W starts to replace its own folder (launcher/update.h)
+add_executable(B2WUpdate WIN32 src/updater/main.cpp src/updater/updater.manifest)
+target_link_libraries(B2WUpdate PRIVATE w2b_launcher)
+add_dependencies(B2W B2WUpdate)
 
 add_library(w2b_extract STATIC src/extract/cache.cpp src/extract/stock.cpp src/extract/stockwaw.cpp src/extract/wawsource.cpp src/extract/unlinker.cpp
     src/extract/material_sources.cpp)

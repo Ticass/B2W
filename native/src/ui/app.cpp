@@ -35,10 +35,12 @@ namespace w2b::ui
             status = "Map selected. Click Build Map when setup is ready.";
         Log("B2W Mod Tools ready (" + l::BuildLabel() + "). Choose your source map, then click Build Map.", Tag::Info);
         LoadReport();
+        InitUpdates();
     }
 
     App::~App()
     {
+        StopUpdates();
         if (runner)
             runner->Cancel();
         if (worker.joinable())
@@ -58,7 +60,7 @@ namespace w2b::ui
 
     bool App::NeedsTicks() const
     {
-        return busy || closing;
+        return busy || closing || updateRunning;
     }
 
     void App::Refresh()

@@ -43,6 +43,26 @@ the [Actions page](https://github.com/Ticass/B2W/actions). Artifacts remain
 available for 14 days; downloading them requires GitHub login. Each push gets
 its own run; later pushes do not cancel earlier builds.
 
+A successful run is also published as the public prerelease `test-RUN_NUMBER`
+(**Test build #N**, no login needed), which the Discord testing announcement
+links. Only the newest 10 test releases are kept; older ones and their tags
+are deleted.
+
+## Update channels
+
+The launcher's updater (Setup > Updates, Help > Check for updates) reads one
+small file per channel from the rolling prerelease `update-channels`:
+`stable.json`, `nightly.json` and `test.json`
+(`https://github.com/Ticass/B2W/releases/download/update-channels/<channel>.json`,
+a plain download: no API call, no rate limit). Each publish job runs
+`tools/publish_channel.ps1` after its release is public, which writes the
+channel's label, version, commit, branch, release tag, notes link and the
+packages' URLs, sizes and SHA-256 checksums. A run older than the one that
+last wrote a channel never overwrites it, so a late or rerun build cannot move
+a channel back. Every build carries its channel and commit (`build.yml`'s
+`channel` input, compiled into B2W and written to `build-info.json` inside the
+package); the launcher offers a channel's build when its commit differs from
+its own.
 ## Nightly releases
 
 The schedule has two UTC times, 04:00 and 05:00. The `resolve` job keeps the one

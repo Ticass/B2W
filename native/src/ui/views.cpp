@@ -10,6 +10,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <cstdio>
 
 namespace w2b::ui
 {
@@ -170,6 +171,7 @@ namespace w2b::ui
     void App::Frame()
     {
         Drain();
+        PollUpdate();
         // the T6 launcher's title: the tool and which build it is, then the BO2 install it works on
         if (const auto title = "B2W Mod Tools Launcher (" + l::BuildLabel() + ")" + (settings.bo2.empty() ? std::string() : " - " + settings.bo2); title != windowTitle)
         {
@@ -183,6 +185,7 @@ namespace w2b::ui
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_MenuBar
                          | ImGuiWindowFlags_NoBringToFrontOnFocus);
         DrawMenu();
+        DrawUpdateBanner();
         const float footer = theme::S(23) + ImGui::GetStyle().ItemSpacing.y + theme::S(4);
         const float total = ImGui::GetContentRegionAvail().y;
         const float bottom = std::max(theme::S(170), total * 0.34f);
@@ -284,6 +287,8 @@ namespace w2b::ui
                             "5. Click Launch Map and compare it with the WaW original.\n\nBO2 Mod Tools and game assets are required. Portable builds include the "
                             "converter, WaW extractor, BO2 bridge, and audio decoder.\n\nBuilds stay separate from installed maps until you click Install. Close the game "
                             "before installing changed files.");
+            if (ImGui::MenuItem("Check for updates"))
+                CheckForUpdates(true), tab = Tab::Setup, selectTab = true;
             if (ImGui::MenuItem("Full usage guide"))
                 shell::Open("https://github.com/Ticass/B2W/blob/main/docs/USAGE.md");
             if (ImGui::MenuItem("About"))
@@ -461,6 +466,7 @@ namespace w2b::ui
                 ExtractAll();
         }
         EndGroup();
+        DrawUpdates();
         if (ImGui::BeginTable("##checks", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp,
                               ImVec2(-1, std::max(130.0f, ImGui::GetContentRegionAvail().y))))
         {
@@ -700,5 +706,126 @@ namespace w2b::ui
     {
         if (previews.Draw(gpu, settings))
             Save(), Refresh();
+    }
+
+    void App::DrawUpdateBanner()
+    {
+        using Phase = UpdateState::Phase;
+        UpdateState state;
+        {
+            std::lock_guard lock(updateMutex);
+            state = update;
+        }
+        const bool offered = state.phase == Phase::Available && state.build && !bannerHidden && (state.manual || state.build->commit != updatePrefs.skipped);
+        const bool working = state.phase == Phase::Downloading || state.phase == Phase::Installing || state.phase == Phase::Ready;
+        if (!offered && !working)
+            return;
+        ImGui::Dummy(ImVec2(SIDE, 0));
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        if (working)
+        {
+            ImGui::TextColored(theme::ACCENT, "%s", state.message.c_str());
+            if (state.phase == Phase::Downloading)
+            {
+                ImGui::SameLine();
+                const float fraction = state.total ? static_cast<float>(static_cast<double>(state.done) / static_cast<double>(state.total)) : 0.0f;
+                char overlay[64];
+                std::snprintf(overlay, sizeof overlay, "%.0f / %.0f MB", state.done / 1048576.0, state.total / 1048576.0);
+                ImGui::ProgressBar(fraction, ImVec2(theme::S(220), 0), overlay);
+                ImGui::SameLine();
+                if (ClassicButton("Cancel##update"))
+                    CancelUpdate();
+            }
+            return;
+        }
+        const auto& build = *state.build;
+        ImGui::TextColored(theme::ACCENT, "%s", (build.label + (build.branch.empty() || build.channel != "test" ? "" : " (branch " + build.branch + ")") +
+                                                 " is available.")
+                                                    .c_str());
+        ImGui::SameLine();
+        const std::string action = state.offer == l::update::Offer::Switch ? "Switch to " + l::update::ChannelName(build.channel) + " and restart"
+                                                                            : std::string("Update and restart");
+        if (Button((action + "##update").c_str(), ImVec2(0, 0), !busy))
+            StartUpdate();
+        if (!build.notesUrl.empty())
+        {
+            ImGui::SameLine();
+            if (ClassicButton("Release notes##update"))
+                shell::Open(build.notesUrl);
+        }
+        ImGui::SameLine();
+        if (ClassicButton("Skip this build##update"))
+        {
+            updatePrefs.skipped = build.commit;
+            updatePrefs.Save();
+            bannerHidden = true;
+        }
+        ImGui::SameLine();
+        if (ClassicButton("Later##update"))
+            bannerHidden = true;
+    }
+
+    void App::DrawUpdates()
+    {
+        using Phase = UpdateState::Phase;
+        namespace u = l::update;
+        UpdateState state;
+        {
+            std::lock_guard lock(updateMutex);
+            state = update;
+        }
+        if (BeginGroup("Updates", ImVec2(-1, 0)))
+        {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(("This build: " + installedBuild.label).c_str());
+            const auto selected = u::SelectedChannel(updatePrefs, installedBuild);
+            ImGui::BeginDisabled(updateRunning.load());
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Update channel");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(theme::S(130));
+            if (ImGui::BeginCombo("##channel", u::ChannelName(selected).c_str()))
+            {
+                for (const auto& channel : u::Channels())
+                    if (ImGui::Selectable(u::ChannelName(channel).c_str(), channel == selected) && channel != selected)
+                    {
+                        updatePrefs.channel = channel;
+                        updatePrefs.skipped.clear();
+                        updatePrefs.Save();
+                        CheckForUpdates(true);
+                    }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            if (ClassicCheckbox("Check when B2W starts", &updatePrefs.checkOnStart))
+                updatePrefs.Save();
+            ImGui::SameLine();
+            if (ClassicButton("Check now"))
+                CheckForUpdates(true);
+            ImGui::EndDisabled();
+            if (selected == "test")
+                Muted("Test builds come from fix branches that are not merged yet. They can break things: use them to try a fix, then go back to Nightly or Stable.");
+            else if (selected == "nightly")
+                Muted("Nightlies are built every night from the newest merged fixes.");
+            if (state.phase != Phase::Idle)
+            {
+                const ImVec4 color = state.phase == Phase::Failed ? theme::RED : state.phase == Phase::Current ? theme::GREEN : theme::INK;
+                ImGui::PushStyleColor(ImGuiCol_Text, color);
+                ImGui::TextWrapped("%s", state.message.c_str());
+                ImGui::PopStyleColor();
+            }
+            if (!installedBuild.updatable)
+                Muted(installedBuild.reason);
+            if (previousLabel)
+            {
+                if (Button(("Roll back to " + *previousLabel).c_str(), ImVec2(0, 0), !busy && !updateRunning))
+                    RollBack();
+                ImGui::SameLine();
+                ImGui::AlignTextToFramePadding();
+                Muted("The build before this one is kept beside its folder.");
+            }
+        }
+        EndGroup();
     }
 } // namespace w2b::ui

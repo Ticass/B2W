@@ -113,8 +113,35 @@ assets or proprietary Mod Tools.
 
 This remains a development preview. A successful build is followed by source
 comparison and playtesting; inspect Reports for unsupported map features.
-## Gameplay options
 
+## Updates
+
+Setup > **Updates** chooses the release channel B2W follows:
+
+- **Stable**: the weekly release, the recommended download.
+- **Nightly**: built every night from the newest merged fixes.
+- **Test build**: a fix branch that is not merged yet. Pick it to try a fix,
+  then go back to Nightly or Stable.
+
+B2W checks the channel when it starts (untick **Check when B2W starts** to
+stop that) and on **Check now** or Help > **Check for updates**. When the
+channel offers another build, a bar under the menu offers **Update and
+restart** (or **Switch to ...** after changing channel). B2W downloads the
+package, checks its SHA-256 checksum, unpacks it next to its folder
+(`WawConverter.new`), closes, and `B2WUpdate.exe` swaps the folders and starts
+the new B2W. Your settings and builds live in `%LOCALAPPDATA%\WawConverter`
+and are not touched; files you put inside the WawConverter folder yourself
+are carried over. The build before stays in `WawConverter.previous`:
+**Roll back to ...** in Setup > Updates returns to it (and keeps the newer one
+there, so you can return). The updater's log is
+`%LOCALAPPDATA%\WawConverter\updates\update.log`.
+
+The folder that holds WawConverter must be writable (Documents or Desktop,
+not Program Files); otherwise B2W offers the release page instead. Builds you
+compile yourself (`Local build`) never update. On Linux the same updater runs
+through Wine and keeps the `WawConverter` launch scripts.
+
+## Gameplay options
 In Mod Builder, **Use BO2 stock perks (maps with BO2 perks only)** opts into
 stock BO2 perk behavior, including solo Quick Revive. It is saved with the
 settings and defaults to off. Enable it for Nuketown, then build and install
