@@ -127,24 +127,14 @@ namespace w2b::pipeline
                 throw std::invalid_argument("raw animation has no valid notification suffix");
             return notes;
         }
-    }
 
-    std::vector<IgnoredRumbleNote> IgnoreRumbleNotes(const fs::path& xanimRoot)
-    {
-        std::vector<IgnoredRumbleNote> ignored;
-        std::error_code error;
-        if (!fs::is_directory(xanimRoot, error))
-            return ignored;
-        for (const auto& path : files::GlobSuffix(xanimRoot, ""))
+        void IgnoreAnimationRumbleNotes(const fs::path& path, const std::string& animation, std::vector<IgnoredRumbleNote>& ignored)
         {
-            if (!fs::is_regular_file(path, error))
-                continue;
             std::string raw;
             if (!files::ReadBytes(path, raw))
                 throw std::runtime_error("cannot read " + files::Utf8(path));
             if (raw.find(RUMBLE_NOTE) == std::string::npos)
-                continue;
-            const auto animation = weapons::PosixPath(path.lexically_relative(xanimRoot));
+                return;
             std::vector<Note> notes;
             try
             {
@@ -152,7 +142,7 @@ namespace w2b::pipeline
             }
             catch (const std::invalid_argument& e)
             {
-                throw std::invalid_argument(std::string(e.what()) + ": xanim/" + animation);
+                throw std::invalid_argument(std::string(e.what()) + ": " + animation);
             }
             const std::size_t before = ignored.size();
             for (const auto& note : notes)
@@ -164,6 +154,24 @@ namespace w2b::pipeline
             }
             if (ignored.size() != before)
                 files::WriteBytes(path, raw);
+        }
+    }
+
+    std::vector<IgnoredRumbleNote> IgnoreRumbleNotes(const fs::path& project)
+    {
+        std::vector<IgnoredRumbleNote> ignored;
+        // the map zone's animations, and the weapons' (content_source, linked into mod.ff)
+        for (const auto* tree : {"xanim", "content_source/xanim"})
+        {
+            const auto root = project / tree;
+            std::error_code error;
+            if (!fs::is_directory(root, error))
+                continue;
+            for (const auto& path : files::GlobSuffix(root, ""))
+            {
+                if (fs::is_regular_file(path, error))
+                    IgnoreAnimationRumbleNotes(path, weapons::PosixPath(path.lexically_relative(project)), ignored);
+            }
         }
         return ignored;
     }
@@ -211,7 +219,7 @@ namespace w2b::pipeline
                 weapons::CopySource(source, target);
             staged.push_back(name);
         }
-        return {std::move(staged), {missing.begin(), missing.end()}, {native.begin(), native.end()}, IgnoreRumbleNotes(project / "xanim")};
+        return {std::move(staged), {missing.begin(), missing.end()}, {native.begin(), native.end()}, IgnoreRumbleNotes(project)};
     }
     catch (const std::invalid_argument& error)
     {

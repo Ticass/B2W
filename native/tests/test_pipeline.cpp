@@ -653,31 +653,37 @@ TEST_CASE("Rumble notes T4 never played become plain notes in staged xanims", "[
             raw += note(name, frame);
         return raw;
     };
-    const auto xanim = fixture.root / "xanim";
+    const auto& project = fixture.root;
     const auto reload = animation({{"sndnt#fly_mag_out", 3}, {"rmbnt#reload_clipout", 4}, {"rmbnt#reload_rechamber", 300}, {"end", 1}});
+    const auto raise = animation({{"rmbnt#reload_rechamber", 2}});
     const auto plain = animation({{"sndnt#fly_mag_out", 3}, {"end", 1}});
-    w2b::files::WriteBytes(xanim / "viewmodel_reload", reload);
-    w2b::files::WriteBytes(xanim / "sub/viewmodel_idle", plain);
+    // weapon animations stage under content_source/xanim, the map zone's under xanim
+    w2b::files::WriteBytes(project / "content_source/xanim/waw_xanim/viewmodel_reload", reload);
+    w2b::files::WriteBytes(project / "content_source/xanim/waw_xanim/viewmodel_idle", plain);
+    w2b::files::WriteBytes(project / "xanim/actor_raise", raise);
 
-    const auto ignored = IgnoreRumbleNotes(xanim);
+    const auto ignored = IgnoreRumbleNotes(project);
 
-    REQUIRE(ignored.size() == 2);
-    CHECK(ignored[0].animation == "viewmodel_reload");
-    CHECK(ignored[0].note == "rmbnt#reload_clipout");
-    CHECK(ignored[0].renamed == "rmbnt_reload_clipout");
-    CHECK(ignored[0].frame == 4);
-    CHECK(ignored[1].renamed == "rmbnt_reload_rechamber");
-    CHECK(ignored[1].frame == 300);
+    REQUIRE(ignored.size() == 3);
+    CHECK(ignored[0].animation == "xanim/actor_raise");
+    CHECK(ignored[0].renamed == "rmbnt_reload_rechamber");
+    CHECK(ignored[0].frame == 2);
+    CHECK(ignored[1].animation == "content_source/xanim/waw_xanim/viewmodel_reload");
+    CHECK(ignored[1].note == "rmbnt#reload_clipout");
+    CHECK(ignored[1].renamed == "rmbnt_reload_clipout");
+    CHECK(ignored[1].frame == 4);
+    CHECK(ignored[2].renamed == "rmbnt_reload_rechamber");
+    CHECK(ignored[2].frame == 300);
     // only the names change: size, note count, order and frames stay
     std::string staged;
-    REQUIRE(w2b::files::ReadBytes(xanim / "viewmodel_reload", staged));
+    REQUIRE(w2b::files::ReadBytes(project / "content_source/xanim/waw_xanim/viewmodel_reload", staged));
     CHECK(staged == animation({{"sndnt#fly_mag_out", 3}, {"rmbnt_reload_clipout", 4}, {"rmbnt_reload_rechamber", 300}, {"end", 1}}));
     std::string untouched;
-    REQUIRE(w2b::files::ReadBytes(xanim / "sub/viewmodel_idle", untouched));
+    REQUIRE(w2b::files::ReadBytes(project / "content_source/xanim/waw_xanim/viewmodel_idle", untouched));
     CHECK(untouched == plain);
-    CHECK(IgnoreRumbleNotes(xanim).empty());
+    CHECK(IgnoreRumbleNotes(project).empty());
 
     // a rumble note outside a readable note section is reported, not skipped
-    w2b::files::WriteBytes(xanim / "broken", reload + "x");
-    CHECK_THROWS_AS(IgnoreRumbleNotes(xanim), std::invalid_argument);
+    w2b::files::WriteBytes(project / "xanim/broken", reload + "x");
+    CHECK_THROWS_AS(IgnoreRumbleNotes(project), std::invalid_argument);
 }
