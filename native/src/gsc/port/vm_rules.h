@@ -26,10 +26,11 @@ namespace w2b::gsc::port
         int logic = 0;       // "a && b" used as a value
         int arrays = 0;      // array == array
         int comparisons = 0; // string < string
+        int groups = 0;      // a member of a parenthesized expression
 
         int Changes() const
         {
-            return watched + switches + vectors + logic + arrays + comparisons;
+            return watched + switches + vectors + logic + arrays + comparisons + groups;
         }
         void Add(const VmCounts& other);
     };

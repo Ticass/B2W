@@ -392,9 +392,101 @@ namespace w2b::gsc::port
                 case NodeKind::Switch:
                     Switch(id);
                     break;
+                case NodeKind::Size:
+                case NodeKind::Field:
+                case NodeKind::Index:
+                    GroupedObject(id);
+                    break;
+                case NodeKind::Call:
+                    CalledObject(id, parent);
+                    break;
                 default:
                     break;
                 }
+            }
+
+            // A call's result, or an index of it, is not an object T6 calls a method on ("expected
+            // ';', got 'thread'", WaW's _debug: get_players()[0] thread spawn_guy_placement( ... )).
+            // The statement keeps the object in a local first.
+            void CalledObject(const NodeId id, const NodeId parent)
+            {
+                const auto& n = ast_[id];
+                if (!n.method || n.kids.size() < 2)
+                    return;
+                const auto object = n.kids[1];
+                auto inner = Unwrap(ast_, object);
+                if (ast_[inner].kind == NodeKind::Index)
+                    inner = Unwrap(ast_, ast_[inner].kids[0]);
+                if (ast_[inner].kind != NodeKind::Call)
+                    return;
+                if (parent == NO_NODE || ast_[parent].kind != NodeKind::ExprStmt)
+                    throw GscSyntaxError("a method called on a call's result inside an expression (line " +
+                                         std::to_string(tokens_[n.begin].line) + ")");
+                Before(tokens_, ast_[parent].begin, "{ waw2bo2_object = ");
+                Before(tokens_, ast_[object].end, "; waw2bo2_object ");
+                // on the statement's own ";": the next statement's edits go before its first token
+                tokens_[ast_[parent].end - 1].text += " }";
+                counts_.groups++;
+            }
+
+            static bool IsPostfix(const NodeKind kind)
+            {
+                switch (kind)
+                {
+                case NodeKind::Call:
+                case NodeKind::Local:
+                case NodeKind::Field:
+                case NodeKind::Size:
+                case NodeKind::Index:
+                case NodeKind::Self:
+                case NodeKind::Level:
+                case NodeKind::Game:
+                case NodeKind::Anim:
+                case NodeKind::String:
+                    return true;
+                default:
+                    return false;
+                }
+            }
+
+            // T4 reads ".size", a field or an index on a parenthesized expression ("primary" covers
+            // "( expr )"); T6's compiler does not ("expected ')', got '.'", WaW's _debug::debugchains).
+            // The parentheses go when what they hold is itself a postfix expression; a compound
+            // expression's size comes from the runtime.
+            void GroupedObject(const NodeId id)
+            {
+                const auto object = ast_[id].kids[0];
+                const auto inner = Unwrap(ast_, object);
+                // T6 does not index a call's result either ("expected ')', got '['", WaW's
+                // _endmission::get_level_completed: GetDvar( ... )[level_index])
+                if (ast_[id].kind == NodeKind::Index && ast_[inner].kind == NodeKind::Call)
+                {
+                    tokens_[ast_[object].end].text = ",";
+                    tokens_[ast_[id].end - 1].text = ")";
+                    Before(tokens_, ast_[id].begin, " " + runtime_ + "waw_index( ");
+                    counts_.groups++;
+                    return;
+                }
+                if (ast_[object].kind != NodeKind::List || ast_[object].kids.size() != 1)
+                    return;
+                if (IsPostfix(ast_[inner].kind))
+                {
+                    for (auto group = object; group != inner; group = ast_[group].kids[0])
+                    {
+                        tokens_[ast_[group].begin].text.clear();
+                        tokens_[ast_[group].end - 1].text.clear();
+                    }
+                    counts_.groups++;
+                    return;
+                }
+                const auto size = ast_[id].token;
+                if (ast_[id].kind != NodeKind::Size || size == 0 || tokens_[size - 1].text != ".")
+                    throw GscSyntaxError("a field or index of a parenthesized expression T6 cannot read (line " +
+                                         std::to_string(tokens_[ast_[id].begin].line) + ")");
+                tokens_[size - 1].text.clear();
+                tokens_[size].text.clear();
+                Wrap(object, " " + runtime_ + "waw_size(", " )");
+                counts_.groups++;
             }
 
             // T4's "&&" and "||" make 0 or 1 of the right side; T6's are the right side itself.
@@ -565,6 +657,7 @@ namespace w2b::gsc::port
         logic += other.logic;
         arrays += other.arrays;
         comparisons += other.comparisons;
+        groups += other.groups;
     }
 
     VmCounts ApplyVmRules(std::vector<Token>& tokens, const VmRuntime& runtime)

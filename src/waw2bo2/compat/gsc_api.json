@@ -224,7 +224,7 @@
     "actor_templates": {"human": "zm_nuked_basic_01",
                         "dog": {"aitype": "zombie_dog", "owned_tree": "waw2bo2_dog_actor",
                                 "add_states": {"zm_nuked_dog": ["zm_traverse_barrier"]}}},
-    "actor_glue": {"maps\\_zombiemode_dogs::dog_init": "maps\\mp\\waw\\_waw2bo2_ai_dogs::waw2bo2_dog_actor_glue", "maps\\_zombiemode_spawner::zombie_spawn_init": "maps\\mp\\waw\\_waw2bo2_zombie_behavior::waw2bo2_zombie_actor_glue"},
+    "actor_glue": {"maps\\_zombiemode_dogs::dog_init": "maps\\mp\\waw\\_waw2bo2_actor_glue::waw2bo2_dog_actor_glue", "maps\\_zombiemode_spawner::zombie_spawn_init": "maps\\mp\\waw\\_waw2bo2_actor_glue::waw2bo2_zombie_actor_glue"},
     "actor_damage_glue": "T6's damage notify supplies WaW's global_damage_func/global_damage_func_ads arguments; those pointers remain the map's waw_global_damage_func/waw_global_damage_func_ads. T6 entity voices survive actor death, so the actor glue stops them; the source death event plays its own death vocal.",
     "dog_rounds": {"source_driven": true,
                    "source_script": "maps\\_zombiemode_dogs", "source_init": "init", "guard": "dogs_enabled",
@@ -372,6 +372,8 @@
     "maps\\mp\\zombies\\_zm_utility::destroy_hud": "waw_destroy_hud"
   },
   "compat_wrappers": [
+    "setdvar",
+    "getdvar",
     "animscripted",
     "isnotarget",
     "hascollectible",

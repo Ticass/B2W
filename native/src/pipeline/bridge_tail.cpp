@@ -187,39 +187,16 @@ namespace w2b::pipeline
                     }
                 }
             }
-            // stage_map_scripts: the template's scripts under the project name, the map's main
+            // stage_map_scripts: the level scripts are generated (WriteLevelEntry, FinishClientScripts)
             const std::optional<fs::path> mapScript = scripts.wawMapScript;
             gsc::port::StageDiagnostics diagnostics;
-            if (bo2Root)
-                gsc::port::StageTemplateScripts(projectRoot, project, {*bo2Root / "mods" / "zm_test", "zm_test"}, diagnostics);
-            gsc::port::StageRequiredScripts(projectRoot, project, scripts.requiredTemplate, diagnostics);
             gsc::port::RewriteTemplateReferences(projectRoot, project, diagnostics);
             for (const auto& e : diagnostics.errors)
                 errors.push_back(e);
             for (const auto& w : diagnostics.warnings)
                 warnings.push_back(w);
-            const auto mainGsc = projectRoot / "maps" / "mp" / files::FromUtf8(project + ".gsc");
-            const bool hasMain = fs::exists(mainGsc);
-            std::optional<gsc::port::ZoneMainResult> mainResult;
-            if (scripts.dropZoneManager && hasMain)
-                mainResult = gsc::port::StageZoneMain(mainGsc, *scripts.dropZoneManager, true);
-            if (!mapScript || !hasMain)
-                errors.push_back("no WaW map script given; the BO2 map script would keep the template's single zone");
-            if (hasMain)
-            {
-                auto graph = scripts.zoneGraph;
-                if (!graph && mapScript)
-                    graph = gsc::port::ReadZoneGraphFile(*mapScript);
-                if (!mainResult)
-                    mainResult = gsc::port::StageZoneMain(mainGsc, mapScript.has_value(), true);
-                if (!mainResult->error.empty())
-                    errors.push_back("zones: " + mainResult->error);
-                else if (mapScript)
-                    warnings.push_back("zone graph from " + files::Utf8(mapScript->filename()) + ": start zones " + mod::ListRepr(graph->initial) + ", " +
-                                       std::to_string(graph->adjacency.size()) + " links");
-                if (mainResult->guardedSwitch)
-                    warnings.push_back("zm_test electric_switch guarded: WaW map has no template switch entities");
-            }
+            if (hasScripts && !mapScript)
+                errors.push_back("no WaW map script given: the level script has no map main() to run");
             MapHookRequest hooks{projectRoot, project, wawMapStem.value_or(std::string()), bo2Root, input.bo2StockPerks, hasScripts,
                                  characters, {}};
             hooks.stagedAnimtrees = report.Script("staged_animtrees").get<std::vector<std::string>>();
@@ -466,7 +443,7 @@ namespace w2b::pipeline
                             soundNames.insert(n.get<std::string>());
             }
             const auto mapClient = report.Script("client", Json());
-            const auto finished = FinishClientScripts({projectRoot, project, roots, report.fxTable, soundNames, characters, mapClient});
+            const auto finished = FinishClientScripts({projectRoot, project, roots, report.fxTable, soundNames, characters, mapClient, wawMapStem.value_or(std::string())});
             if (Truthy(mapClient))
                 report.scripts["client"] = finished.mapClient;
             for (const auto& w : finished.warnings)

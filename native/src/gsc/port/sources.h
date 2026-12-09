@@ -56,6 +56,8 @@ namespace w2b::gsc::port
         std::shared_ptr<TextDict> text, origin, stock;
         std::shared_ptr<std::unordered_map<std::string, ScriptPtr>> parsed;
         std::vector<std::filesystem::path> variantRoots;
+        // the WaW framework is ported like the map's own scripts (PortMapOptions::wholeMap)
+        bool wholeMap = false;
     };
 
     // gscport.is_core

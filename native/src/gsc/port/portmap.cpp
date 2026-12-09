@@ -176,17 +176,28 @@ namespace w2b::gsc::port
         }
     } // namespace
 
-    static PortReport PortMapImpl(const Sources& input, const T6Api& api, const std::string& mapName, const fs::path& outRoot, const PortMapOptions& options)
+    namespace
     {
-        Phase("setup");
-        Sources sources = input;
-        const auto frameworkAliases = sources.BindZombieFramework("maps/" + mapName);
-        std::map<std::string, std::string> actorKinds;
-        if (!options.actorTypes.empty())
+        // generic_human clips the map's scripts play with animscripted on actors
+        std::vector<std::string> ScriptedClips(const PortMapOptions& options)
         {
+            std::vector<std::string> clips;
+            if (const auto generic = options.coreAnimtrees.find("generic_human"); generic != options.coreAnimtrees.end())
+                for (const auto& name : generic->second)
+                    clips.push_back(AnimationAssetName(name));
+            return clips;
+        }
+
+        // The map's WaW AI types keep their appearance (models, gibs) as scripts the T6 actor
+        // runs; returns each type's actor family (human, dog...).
+        std::map<std::string, std::string> PrepareActorTypes(Sources& sources, const std::set<std::string>& actorTypes)
+        {
+            std::map<std::string, std::string> kinds;
+            if (actorTypes.empty())
+                return kinds;
             OwnText(sources);
             sources.parsed = std::make_shared<std::unordered_map<std::string, ScriptPtr>>();
-            for (const auto& name : options.actorTypes)
+            for (const auto& name : actorTypes)
             {
                 const auto path = "aitype\\" + name;
                 if (!sources.Get(path))
@@ -195,11 +206,148 @@ namespace w2b::gsc::port
                 if (!text)
                     text = sources.stock->Find(path + ".gsc");
                 const auto original = *text;
-                actorKinds[name] = zombieappearance::SourceActorKind(original);
+                kinds[name] = zombieappearance::SourceActorKind(original);
                 sources.text->Set(path + ".gsc", zombieappearance::AppearanceScript(original));
                 Drop(sources, path + ".gsc");
             }
+            return kinds;
         }
+
+        // T6 creates actors from aitype scripts (engine glue): one per WaW AI type, built on the
+        // T6 actor template of its family and running the ported WaW appearance.
+        void WriteNativeActors(const fs::path& outRoot, const PortMapOptions& options, const std::map<std::string, std::string>& actorKinds,
+                               PortReport& report)
+        {
+            const ActorTemplates templates = options.actorTemplate.value_or(ActorTemplates{});
+            for (const auto& name : options.actorTypes)
+            {
+                const auto kindIt = actorKinds.find(name);
+                const auto kind = kindIt == actorKinds.end() ? std::string("human") : kindIt->second;
+                auto t = templates.find(kind);
+                if (t == templates.end() || t->second.empty())
+                    t = templates.find("human");
+                if (t == templates.end())
+                    throw std::runtime_error("T6 actor template missing");
+                const auto& tmpl = t->second;
+                if (!templates.count(kind))
+                    report.errors.push_back("aitype\\" + name + ": no native T6 actor family for WaW AI type '" + kind + "'; built on the human zombie actor");
+                const auto actor = zombieappearance::ActorName(name);
+                files::WriteText(outRoot / "aitype" / files::FromUtf8(actor + ".gsc"), zombieappearance::NativeActor(tmpl, PortedPath("aitype\\" + name)));
+                const auto tree = zombieappearance::TemplateTree(tmpl);
+                files::WriteText(outRoot / "aitype/clientscripts" / files::FromUtf8(actor + ".csc"), zombieappearance::NativeClientActor(name, tree));
+                if (templates.count(kind) && kind != "human")
+                    report.nativeActorTrees[tree] = kind;
+            }
+        }
+
+        // Support scripts the ported scripts and compat call; later stages fill them with the map's data.
+        void WriteSupportDefaults(const fs::path& outRoot, const fs::path& outDir, const PortMapOptions& options, const std::string& mapName)
+        {
+            for (const char* script : {"_waw2bo2_compat.gsc", "_waw2bo2_fixes.gsc"})
+                files::WriteText(outDir / script, files::ReadText(CompatDir() / script));
+            files::WriteText(outDir / "_waw2bo2_hint_defaults.gsc", hintdefaults::Source(outRoot));
+            files::WriteText(outDir / "_waw2bo2_hud_materials.gsc", HudMaterialTableSource({}));
+            files::WriteText(outDir / "_waw2bo2_models.gsc", "table()\n{\n    return [];\n}\n");
+            files::WriteText(outDir / "_waw2bo2_assets.gsc", AssetsSource(options.fxTable, mapName));
+            files::WriteText(outDir / "_waw2bo2_destructibles.gsc", "init()\n{\n    level.waw_destructible_defs = [];\n    level.waw_destructibles_placed = [];\n}\n");
+            files::WriteText(outDir / "_waw2bo2_visions.gsc", "init()\n{\n    level.waw2bo2_visions = [];\n}\n");
+            files::WriteText(outDir / perktable::SCRIPT, perktable::Source({}));
+            files::WriteText(outDir / "_waw2bo2_precache.gsc", PrecacheSource({}));
+            files::WriteText(outDir / "_waw2bo2_oneway.gsc", oneway::OnewaySource());
+            files::WriteText(outDir / "_waw2bo2_water_bullets.gsc", waterbullets::WaterBulletsSource({}));
+            files::WriteText(outDir / BO2_WEAPONS_SCRIPT, Bo2WeaponsSource());
+            files::WriteText(outDir / "_waw2bo2_actor_glue.gsc", zombiebehavior::ActorGlueSource(ScriptedClips(options)));
+        }
+
+        void RemoveGeneratedScripts(const fs::path& outDir)
+        {
+            std::error_code error;
+            for (const auto& old : files::RGlob(outDir, ".gsc"))
+                fs::remove(old, error);
+        }
+    } // namespace
+
+    // The map's main() and every script it reaches, the WaW framework included, translated
+    // whole into maps\mp\waw\; nothing is extracted, hooked or replaced into BO2's framework.
+    static PortReport PortWholeMapImpl(const Sources& input, const T6Api& api, const std::string& mapName, const fs::path& outRoot,
+                                       const PortMapOptions& options)
+    {
+        Phase("whole map setup");
+        Sources sources = DeepCopy(input);
+        sources.wholeMap = true;
+        const auto frameworkAliases = sources.BindZombieFramework("maps/" + mapName);
+        const auto actorKinds = PrepareActorTypes(sources, options.actorTypes);
+        PortReport report;
+        report.mapMain = "maps\\" + mapName;
+        for (const auto& [alias, canonical] : frameworkAliases)
+            report.rewrites["framework startup " + alias + " -> " + canonical] += 1;
+        Translator tr(sources, api, report);
+        tr.mapName = mapName;
+        tr.stockMap = options.stockMap;
+        for (const auto& a : options.animtrees)
+            tr.animtrees.insert(Lower(a));
+        for (const auto& [tree, names] : options.coreAnimtrees)
+            for (const auto& a : names)
+                tr.coreAnimtrees[Lower(tree)].insert(Lower(a));
+        const auto main = report.mapMain;
+        if (!sources.Get(main))
+        {
+            report.errors.push_back("map main " + main + ".gsc not found in the map scripts");
+            return report;
+        }
+        const auto outDir = outRoot / "maps" / "mp" / "waw";
+        RemoveGeneratedScripts(outDir);
+        tr.queue.push_back(main);
+        for (const auto& name : options.actorTypes)
+            tr.Want("aitype\\" + name);
+        static const regex::Regex loadfx(R"re(loadfx\s*\(\s*"([^"]+)")re", regex::IGNORECASE);
+        std::vector<std::string> extracted;
+        while (!tr.queue.empty() || !tr.coreQueue.empty())
+        {
+            if (!tr.coreQueue.empty())
+            {
+                const auto [core, name] = tr.coreQueue.front();
+                tr.coreQueue.erase(tr.coreQueue.begin());
+                report.errors.push_back("whole-map port extracted " + core + "::" + name + " piecemeal");
+                extracted.push_back(tr.TranslateExtracted(core, name));
+                continue;
+            }
+            const auto path = tr.queue.front();
+            tr.queue.erase(tr.queue.begin());
+            if (Done(tr, path))
+                continue;
+            Phase("translate " + path);
+            auto text = tr.Translate(path);
+            files::WriteText(outRoot / files::FromUtf8(Posix(PortedPath(path)) + ".gsc"), text);
+            tr.done.emplace_back(path, std::move(text));
+            report.ported.push_back(path);
+            if (const auto* source = sources.text->Find(path + ".gsc"))
+                for (const auto& row : loadfx.FindAll(*source))
+                    report.fx.push_back(row[0]);
+        }
+        if (!extracted.empty())
+        {
+            std::vector<std::string> head{"// waw2bo2: framework functions still extracted piecemeal (whole-map port)."};
+            for (const char* inc : CORE_INCLUDES)
+                head.push_back(std::string("#include ") + inc + ";");
+            files::WriteText(outDir / "_waw2bo2_core.gsc", Join(head, "\n") + "\n" + Join(extracted, "\n") + "\n");
+        }
+        files::WriteText(outDir / "_waw2bo2_stubs.gsc", tr.StubSource());
+        WriteSupportDefaults(outRoot, outDir, options, mapName);
+        std::set<std::string> fx(report.fx.begin(), report.fx.end());
+        report.fx.assign(fx.begin(), fx.end());
+        WriteNativeActors(outRoot, options, actorKinds, report);
+        Phase("FixArity(outRoot, api, &report);");
+        FixArity(outRoot, api, &report);
+        return report;
+    }
+
+    static PortReport PortMapImpl(const Sources& input, const T6Api& api, const std::string& mapName, const fs::path& outRoot, const PortMapOptions& options)
+    {
+        Phase("setup");
+        Sources sources = input;
+        const auto frameworkAliases = sources.BindZombieFramework("maps/" + mapName);
+        const auto actorKinds = PrepareActorTypes(sources, options.actorTypes);
         if (options.bo2StockPerks)
         {
             auto text = std::make_shared<TextDict>();
@@ -263,9 +411,8 @@ namespace w2b::gsc::port
             }
         }
         const auto outDir = outRoot / "maps" / "mp" / "waw";
+        RemoveGeneratedScripts(outDir);
         std::error_code error;
-        for (const auto& old : files::RGlob(outDir, ".gsc"))
-            fs::remove(old, error);
         if (fs::exists(outRoot / "aitype", error))
             for (const auto& entry : fs::recursive_directory_iterator(outRoot / "aitype"))
             {
@@ -515,9 +662,7 @@ namespace w2b::gsc::port
         for (const auto& fn : frameworkState)
             calls += "\t" + fn + "();\n";
         coreParts.push_back("\n// level state of WaW framework inits BO2 does not run (called by waw_main_pre)\nframework_level_state()\n{\n" + calls + "}\n");
-        for (const char* script : {"_waw2bo2_compat.gsc", "_waw2bo2_fixes.gsc"})
-            files::WriteText(outDir / script, files::ReadText(CompatDir() / script));
-        files::WriteText(outDir / "_waw2bo2_hint_defaults.gsc", hintdefaults::Source(outRoot));
+        WriteSupportDefaults(outRoot, outDir, options, mapName);
         Phase("std::vector<std::string> coreHead");
         std::vector<std::string> coreHead{"// waw2bo2: WaW framework functions BO2 has no counterpart for, extracted from the map's",
                                           "// framework scripts (its overrides, else stock WaW) and translated."};
@@ -526,16 +671,6 @@ namespace w2b::gsc::port
         coreHead.push_back("");
         files::WriteText(outDir / "_waw2bo2_core.gsc", Join(coreHead, "\n") + Join(coreParts, "\n") + "\n");
         files::WriteText(outDir / "_waw2bo2_stubs.gsc", tr.StubSource());
-        files::WriteText(outDir / "_waw2bo2_hud_materials.gsc", HudMaterialTableSource({}));
-        files::WriteText(outDir / "_waw2bo2_models.gsc", "table()\n{\n    return [];\n}\n");
-        files::WriteText(outDir / "_waw2bo2_assets.gsc", AssetsSource(options.fxTable, mapName));
-        files::WriteText(outDir / "_waw2bo2_destructibles.gsc", "init()\n{\n    level.waw_destructible_defs = [];\n    level.waw_destructibles_placed = [];\n}\n");
-        files::WriteText(outDir / BO2_WEAPONS_SCRIPT, Bo2WeaponsSource());
-        files::WriteText(outDir / "_waw2bo2_visions.gsc", "init()\n{\n    level.waw2bo2_visions = [];\n}\n");
-        files::WriteText(outDir / perktable::SCRIPT, perktable::Source({}));
-        files::WriteText(outDir / "_waw2bo2_precache.gsc", PrecacheSource({}));
-        files::WriteText(outDir / "_waw2bo2_oneway.gsc", oneway::OnewaySource());
-        files::WriteText(outDir / "_waw2bo2_water_bullets.gsc", waterbullets::WaterBulletsSource({}));
         if (appearance)
             files::WriteText(outDir / "_waw2bo2_characters.gsc", CharactersSource(HasWawGiveLoadout(sources)));
         std::vector<std::string> melee;
@@ -550,11 +685,7 @@ namespace w2b::gsc::port
         for (const auto& weapon : melee)
             tr.report.rewrites["WaW altmelee perk -> BO2 " + weapon + " (included, not in the box)"] += 1;
         files::WriteText(outDir / "_waw2bo2_weapons.gsc", WeaponsSource(registration, melee));
-        std::vector<std::string> scripted;
-        if (const auto generic = options.coreAnimtrees.find("generic_human"); generic != options.coreAnimtrees.end())
-            for (const auto& n : generic->second)
-                scripted.push_back(AnimationAssetName(n));
-        std::sort(scripted.begin(), scripted.end());
+        const auto scripted = ScriptedClips(options);
         files::WriteText(outDir / "_waw2bo2_zombie_behavior.gsc",
                          zombiebehavior::RuntimeSource(runtime, Ok(speedFunction) ? std::optional<std::string>(std::string(CORE) + "::" + *speedFunction) : std::nullopt,
                                                        Ok(selectionFunction) ? selectionFunction : std::nullopt, Ok(speedStateFunction) ? speedStateFunction : std::nullopt,
@@ -575,29 +706,7 @@ namespace w2b::gsc::port
             std::set<std::string> fx(report.fx.begin(), report.fx.end());
             report.fx.assign(fx.begin(), fx.end());
         }
-        if (!options.actorTypes.empty())
-        {
-            const ActorTemplates templates = options.actorTemplate.value_or(ActorTemplates{});
-            for (const auto& name : options.actorTypes)
-            {
-                const auto kindIt = actorKinds.find(name);
-                const auto kind = kindIt == actorKinds.end() ? std::string("human") : kindIt->second;
-                auto t = templates.find(kind);
-                if (t == templates.end() || t->second.empty())
-                    t = templates.find("human");
-                if (t == templates.end())
-                    throw std::runtime_error("T6 actor template missing");
-                const auto& tmpl = t->second;
-                if (!templates.count(kind))
-                    report.errors.push_back("aitype\\" + name + ": no native T6 actor family for WaW AI type '" + kind + "'; built on the human zombie actor");
-                const auto actor = zombieappearance::ActorName(name);
-                files::WriteText(outRoot / "aitype" / files::FromUtf8(actor + ".gsc"), zombieappearance::NativeActor(tmpl, PortedPath("aitype\\" + name)));
-                const auto tree = zombieappearance::TemplateTree(tmpl);
-                files::WriteText(outRoot / "aitype/clientscripts" / files::FromUtf8(actor + ".csc"), zombieappearance::NativeClientActor(name, tree));
-                if (templates.count(kind) && kind != "human")
-                    report.nativeActorTrees[tree] = kind;
-            }
-        }
+        WriteNativeActors(outRoot, options, actorKinds, report);
         Phase("FixArity(outRoot, api, &report);");
         FixArity(outRoot, api, &report);
         return report;
@@ -675,7 +784,7 @@ namespace w2b::gsc::port
     {
         try
         {
-            return PortMapImpl(input, api, mapName, outRoot, options);
+            return options.wholeMap ? PortWholeMapImpl(input, api, mapName, outRoot, options) : PortMapImpl(input, api, mapName, outRoot, options);
         }
         catch (const std::exception& error)
         {

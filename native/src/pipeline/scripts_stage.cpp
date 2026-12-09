@@ -376,8 +376,13 @@ namespace w2b::pipeline
             builtins.insert(k);
         for (const auto& [k, _] : api.methods)
             builtins.insert(k);
-        const auto client = port::clientport::PortMapClient(sources, mapName, projectRoot, port::clientport::StagedClientModules(mapName, files::Utf8(projectRoot.filename())),
-                                                            builtins, {{"clientscripts\\" + Lower(mapName) + "_amb", std::set<std::string>(AMBIENT_AND_MUSIC_CALLS.begin(), AMBIENT_AND_MUSIC_CALLS.end())}});
+        // WaW's sound runtime calls stay on T6's audio scripts (the sound rules); WaW's Tesla
+        // client library is ported with the rest of the map's client scripts.
+        auto staged = port::clientport::StagedClientModules(mapName, files::Utf8(projectRoot.filename()));
+        staged.erase("clientscripts\\_zombiemode_tesla");
+        const auto client = port::clientport::PortMapClient(sources, mapName, projectRoot, staged, builtins,
+                                                            {{"clientscripts\\" + Lower(mapName) + "_amb", std::set<std::string>(AMBIENT_AND_MUSIC_CALLS.begin(), AMBIENT_AND_MUSIC_CALLS.end())}},
+                                                            &api);
         port::PortMapOptions options;
         options.animtrees = animtrees;
         options.coreAnimtrees = coreTrees;
@@ -386,6 +391,7 @@ namespace w2b::pipeline
         options.actorTemplate = actorTemplate;
         options.stockMap = stockMap;
         options.clientPorted = mod::Truthy(Json{{"c", client}}, "c");
+        options.wholeMap = true;
         // port_map rebuilds its source view from the arguments the sources were made with
         port::Sources fresh(scriptRoots, iwds, stockScripts, request.stockVariantRoots);
         fresh.BindZombieFramework("maps/" + mapName);
@@ -498,7 +504,9 @@ namespace w2b::pipeline
         static const regex::Regex modelCall("\\b(?:waw_)?(?:precachemodel|setmodel|setviewmodel|attach)\\s*\\(\\s*\"([^\"]+)\"", regex::IGNORECASE);
         static const regex::Regex precacheCall("\\b(?:waw_)?precachemodel\\s*\\(\\s*\"([^\"]+)\"", regex::IGNORECASE);
         static const regex::Regex shaderCall("\\b(?:precacheshader|setshader)\\s*\\(\\s*\"([^\"]+)\"", regex::IGNORECASE);
-        const auto coreText = files::ReadText(projectRoot / "maps/mp/waw/_waw2bo2_core.gsc");
+        // only a port that still extracts framework functions writes the core script
+        const auto corePath = projectRoot / "maps/mp/waw/_waw2bo2_core.gsc";
+        const auto coreText = mod::IsFile(corePath) ? files::ReadText(corePath) : std::string();
         std::set<std::string> wanted;
         for (const auto& m : FindAllGroup(modelCall, coreText))
             wanted.insert(m);

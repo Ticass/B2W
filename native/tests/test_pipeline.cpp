@@ -214,6 +214,13 @@ TEST_CASE("a script ends at its NUL", "[pipeline]")
     CHECK(w2b::gsc::Emit(w2b::gsc::Tokenize(text)) == "main()\n{\n}\n");
 }
 
+TEST_CASE("an animation reference is told from modulo", "[pipeline]")
+{
+    const auto names = [](const std::string& text) { return w2b::gsc::port::AnimationNames(w2b::gsc::Tokenize(text)); };
+    CHECK(names("if ( a == %b && c != %d ) e = f % g + h[1] % i;") == std::set<std::string>{"b", "d"});
+    CHECK(names("return %a; x = ( %b ); y = 3 % c; z = \"s\" % d;") == std::set<std::string>{"a", "b"});
+}
+
 TEST_CASE("an animated model keeps several root bones", "[pipeline]")
 {
     const auto model = [] {

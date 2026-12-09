@@ -292,6 +292,11 @@ namespace w2b::gsc::port
     bool IsCore(const std::string& path, Sources& sources)
     {
         const auto p = Norm(path);
+        // Whole-map ports translate every WaW script the map reaches, animscripts included: T6
+        // never calls WaW's animscripts itself (its actors run ASD), so they are only libraries
+        // the map's scripts call (animscripts\death::do_gib and the like).
+        if (sources.wholeMap)
+            return false;
         const auto& api = Api();
         if (api.contains("preserved_scripts"))
             for (const auto& s : api["preserved_scripts"])

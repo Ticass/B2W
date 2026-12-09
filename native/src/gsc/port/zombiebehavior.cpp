@@ -1258,103 +1258,6 @@ init()
     println( "WAW2BO2 zombie spawn callbacks adapted: " + bound );
 }}
 
-// T6 actor setup the map's zombie_spawn_init leaves to WaW's engine (gsc_api
-// zombie_runtime actor_glue runs it first there). No game rules here.
-waw2bo2_zombie_actor_glue()
-{{
-    self.team = level.zombie_team;
-    // T6 reaction/pain animscripts; WaW's zombie AI had none
-    self.a.disablepain = 1;
-    // T4 actors start with the native pain state on: disable_pain only skips
-    // the pain clip, so a nonfatal hit still cancels the swing (the stall).
-    self.allowpain = 1;
-    // A pain state restarts T6's move animscript, whose moverun re-rolls the
-    // movement substate (a new walk clip every hit). T4 kept the actor's run
-    // animation through pain; T6 keeps the substate when this flag is set and
-    // the state is unchanged (zm_run::setanimstatefromspeed).
-    self.preserve_asd_substates = 1;
-    self maps\mp\zombies\_zm_utility::disable_react();
-    // the template's actor capsule (72 tall broke upstairs windows)
-    self setphysparams( 15, 0, 48 );
-    // WaW engine zombie melee: 60 (ai melee weapon)
-    self.meleedamage = 60;
-    // T4's engine dispatches actor damage to the map's global callbacks.
-    self thread waw2bo2_actor_damage();
-    self thread waw2bo2_actor_sound_cleanup();
-    self thread waw2bo2_actor_kill_credit();
-    self thread waw2bo2_zombie_animstate();
-}}
-
-// T4's engine credited an actor's killer itself: the scoreboard's kills and
-// headshots columns read the player's kills/headshots fields, which no WaW
-// script writes. T6 leaves that to BO2's spawner (zombie_death_event), which
-// the map's own spawner replaces.
-waw2bo2_actor_kill_credit()
-{{
-    self waittill( "death", attacker );
-    if ( !isdefined( attacker ) && isdefined( self ) )
-        attacker = self.attacker;
-    if ( !isdefined( attacker ) || !isplayer( attacker ) )
-        return;
-    attacker.kills++;
-    if ( isdefined( self ) && isdefined( self.damagelocation ) && isdefined( self.damagemod ) &&
-         self.damagemod != "MOD_MELEE" && ( self.damagelocation == "head" || self.damagelocation == "helmet" ) )
-        attacker.headshots++;
-}}
-
-waw2bo2_actor_damage()
-{{
-    self endon( "death" );
-    for ( ;; )
-    {{
-        self waittill( "damage", amount, attacker, direction, point, mod );
-        if ( !isdefined( amount ) || !isalive( self ) )
-            continue;
-        if ( !isdefined( attacker ) || !isplayer( attacker ) )
-            continue;
-        if ( isdefined( level.waw_actor_damage_filter ) &&
-             self [[ level.waw_actor_damage_filter ]]( mod, self.damagelocation, point, attacker, amount ) )
-            continue;
-        callback = level.waw_global_damage_func;
-        if ( maps\mp\zombies\_zm_utility::isads( attacker ) && (mod == "MOD_RIFLE_BULLET" || mod == "MOD_PISTOL_BULLET") )
-            callback = level.waw_global_damage_func_ads;
-        if ( isdefined( callback ) )
-            self [[ callback ]]( mod, self.damagelocation, point, attacker );
-    }}
-}}
-
-// T6 leaves one-shot entity voices playing after actor death. T4 stopped
-// those voices; the map's death vocal is a separate positional sound.
-waw2bo2_actor_sound_cleanup()
-{{
-    self waittill( "death" );
-    if ( isdefined( self ) )
-        self stopsounds();
-}}
-
-// T6 picks a zombie's movement and death from its animation states
-// (zm_move_<speed>, zm_death); its move animscript re-reads them only when
-// told. WaW's engine read the run cycle the map's set_zombie_run_cycle set.
-waw2bo2_zombie_animstate()
-{{
-    self endon( "death" );
-    speed = undefined;
-    legs = undefined;
-    for ( ;; )
-    {{
-        if ( !isdefined( speed ) || !isdefined( self.zombie_move_speed ) || speed != self.zombie_move_speed ||
-             !isdefined( legs ) || legs != self.has_legs )
-        {{
-            speed = self.zombie_move_speed;
-            legs = self.has_legs;
-            self.deathanim = self maps\mp\animscripts\zm_utility::append_missing_legs_suffix( "zm_death" );
-            if ( isdefined( speed ) )
-                self maps\mp\animscripts\zm_run::needsupdate();
-        }}
-        wait 0.05;
-    }}
-}}
-
 bind_spawn_location()
 {{
     if ( isdefined( self.spawn_point_override ) )
@@ -1549,18 +1452,174 @@ source_chases( rise_result )
 )GSC";
     } // namespace
 
+    namespace
+    {
+        constexpr std::string_view ACTOR_GLUE_SOURCE = R"GSC(// waw2bo2: T6 actor setup the map's zombie and dog inits leave to WaW's engine
+// (generated; gsc_api zombie_runtime actor_glue calls it first in those inits). No game rules here.
+
+waw2bo2_zombie_actor_glue()
+{
+    self.team = level.zombie_team;
+    // T6 reaction/pain animscripts; WaW's zombie AI had none
+    self.a.disablepain = 1;
+    // T4 actors start with the native pain state on: disable_pain only skips
+    // the pain clip, so a nonfatal hit still cancels the swing (the stall).
+    self.allowpain = 1;
+    // A pain state restarts T6's move animscript, whose moverun re-rolls the
+    // movement substate (a new walk clip every hit). T4 kept the actor's run
+    // animation through pain; T6 keeps the substate when this flag is set and
+    // the state is unchanged (zm_run::setanimstatefromspeed).
+    self.preserve_asd_substates = 1;
+    waw2bo2_disable_react();
+    // the template's actor capsule (72 tall broke upstairs windows)
+    self setphysparams( 15, 0, 48 );
+    // WaW engine zombie melee: 60 (ai melee weapon)
+    self.meleedamage = 60;
+    // T4's engine dispatches actor damage to the map's global callbacks.
+    self thread waw2bo2_actor_damage();
+    self thread waw2bo2_actor_sound_cleanup();
+    self thread waw2bo2_actor_kill_credit();
+    self thread waw2bo2_zombie_animstate();
+}
+
+waw2bo2_dog_actor_glue()
+{
+    self.team = level.zombie_team;
+    // T6's dog animscripts and traversals read these
+    self.zombie_move_speed = "sprint";
+    self.a.disablepain = 1;
+    waw2bo2_disable_react();
+    // WaW: dog_MeleeDamage 100 x player_meleeDamageMultiplier 0.4 (_zombiemode_dogs::init)
+    self.meleedamage = 40;
+    // T4's actor damage event calls the map's own global callbacks.
+    self thread waw2bo2_actor_damage();
+    self thread waw2bo2_actor_sound_cleanup();
+    self thread waw2bo2_actor_kill_credit();
+    self thread waw2bo2_dog_combat_signal();
+}
+
+// T6 react animscripts (BO2 _zm_utility::disable_react sets the same two fields)
+waw2bo2_disable_react()
+{
+    self.a.disablereact = 1;
+    self.allowreact = 0;
+}
+
+// T4's engine credited an actor's killer itself: the scoreboard's kills and
+// headshots columns read the player's kills/headshots fields, which no WaW
+// script writes.
+waw2bo2_actor_kill_credit()
+{
+    self waittill( "death", attacker );
+    if ( !isdefined( attacker ) && isdefined( self ) )
+        attacker = self.attacker;
+    if ( !isdefined( attacker ) || !isplayer( attacker ) )
+        return;
+    attacker.kills++;
+    if ( isdefined( self ) && isdefined( self.damagelocation ) && isdefined( self.damagemod ) &&
+         self.damagemod != "MOD_MELEE" && ( self.damagelocation == "head" || self.damagelocation == "helmet" ) )
+        attacker.headshots++;
+}
+
+waw2bo2_actor_damage()
+{
+    self endon( "death" );
+    for ( ;; )
+    {
+        self waittill( "damage", amount, attacker, direction, point, mod );
+        if ( !isdefined( amount ) || !isalive( self ) )
+            continue;
+        if ( !isdefined( attacker ) || !isplayer( attacker ) )
+            continue;
+        if ( isdefined( level.waw_actor_damage_filter ) &&
+             self [[ level.waw_actor_damage_filter ]]( mod, self.damagelocation, point, attacker, amount ) )
+            continue;
+        callback = level.waw_global_damage_func;
+        // aiming down sights (BO2 _zm_utility::isads: playerads() > 0.5)
+        if ( attacker playerads() > 0.5 && ( mod == "MOD_RIFLE_BULLET" || mod == "MOD_PISTOL_BULLET" ) )
+            callback = level.waw_global_damage_func_ads;
+        if ( isdefined( callback ) )
+            self [[ callback ]]( mod, self.damagelocation, point, attacker );
+    }
+}
+
+// T6 leaves one-shot entity voices playing after actor death. T4 stopped
+// those voices; the map's death vocal is a separate positional sound.
+waw2bo2_actor_sound_cleanup()
+{
+    self waittill( "death" );
+    if ( isdefined( self ) )
+        self stopsounds();
+}
+
+// T6 picks a zombie's movement and death from its animation states
+// (zm_move_<speed>, zm_death); its move animscript re-reads them only when
+// told. WaW's engine read the run cycle the map's set_zombie_run_cycle set.
+waw2bo2_zombie_animstate()
+{
+    self endon( "death" );
+    speed = undefined;
+    legs = undefined;
+    for ( ;; )
+    {
+        if ( !isdefined( speed ) || !isdefined( self.zombie_move_speed ) || speed != self.zombie_move_speed ||
+             !isdefined( legs ) || legs != self.has_legs )
+        {
+            speed = self.zombie_move_speed;
+            legs = self.has_legs;
+            self.deathanim = self maps\mp\animscripts\zm_utility::append_missing_legs_suffix( "zm_death" );
+            if ( isdefined( speed ) )
+                self maps\mp\animscripts\zm_run::needsupdate();
+        }
+        wait 0.05;
+    }
+}
+
+// WaW's dog animscripts notify "dog_combat" on entering combat (dog_combat.gsc
+// main, dog_stop.gsc); T6's zm_dog scripts only send "dog_running". Source dog
+// scripts wait for either (Der Riese's dog_run_think drops the spawn health and
+// lights the eyes then).
+waw2bo2_dog_combat_signal()
+{
+    self endon( "death" );
+    fighting = 0;
+    for ( ;; )
+    {
+        state = self getanimstatefromasd();
+        now = isdefined( state ) && issubstr( state, "zm_combat" );
+        if ( now && !fighting )
+            self notify( "dog_combat" );
+        fighting = now;
+        wait 0.1;
+    }
+}
+)GSC";
+    } // namespace
+
+    // The index of each generic_human clip in the actor's waw_scripted_<k / SCRIPTED_CHUNK>
+    // states (compat waw_animscripted plays a WaW animscripted clip through them).
+    std::string ScriptedIndexSource(std::vector<std::string> clips)
+    {
+        std::sort(clips.begin(), clips.end());
+        std::string text = clips.empty() ? "\n" : "\n#using_animtree( \"" + std::string(SCRIPTED_TREE) + "\" );\n\n";
+        text += "waw_scripted_index( clip )\n{\n";
+        for (size_t k = 0; k < clips.size(); k++)
+            text += "    if ( clip == %" + clips[k] + " )\n        return " + std::to_string(k) + ";\n";
+        return text + "    return undefined;\n}\n";
+    }
+
+    std::string ActorGlueSource(std::vector<std::string> scriptedClips)
+    {
+        return std::string(ACTOR_GLUE_SOURCE) + ScriptedIndexSource(std::move(scriptedClips));
+    }
+
     std::string RuntimeSource(const util::Json& definition, const std::optional<std::string>& speedFunction, const std::optional<std::string>& selectionFunction,
                               const std::optional<std::string>& speedStateFunction, const bool sourceMembership,
                               const std::optional<std::string>& respawnFunction, const std::optional<std::string>& chaseFunction,
                               const std::optional<LastZombie>& lastZombie, std::vector<std::string> scriptedClips)
     {
         const auto native = S(definition["native_spawner"]);
-        std::sort(scriptedClips.begin(), scriptedClips.end());
-        std::string scripted = scriptedClips.empty() ? "\n" : "\n#using_animtree( \"" + std::string(SCRIPTED_TREE) + "\" );\n\n";
-        scripted += "waw_scripted_index( clip )\n{\n";
-        for (size_t k = 0; k < scriptedClips.size(); k++)
-            scripted += "    if ( clip == %" + scriptedClips[k] + " )\n        return " + std::to_string(k) + ";\n";
-        scripted += "    return undefined;\n}\n";
+        const auto scripted = ScriptedIndexSource(std::move(scriptedClips));
         const auto preserved = ApiSection("preserved_scripts");
         bool sourceAi = false;
         for (const auto& p : preserved)

@@ -31,6 +31,8 @@ namespace w2b::gsc::port
     int BridgeFontScales(Tokens& tokens);
     bool BridgeHudCleanup(Tokens& tokens, long long index, const std::string& wrapper = "waw_destroy_hud_elem");
     int KeepBo2Deathanims(Tokens& tokens);
+    // tokens[i] is the % of an animation reference (%name), not modulo
+    bool IsAnimationRef(const Tokens& tokens, long long i);
     bool UsesAnimations(const Tokens& tokens, long long start, long long end);
     void TruncateArgs(Tokens& tokens, long long nameIndex, int keep);
     std::optional<int> Argc(const Tokens& tokens, long long nameIndex);

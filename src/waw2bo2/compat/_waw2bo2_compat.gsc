@@ -149,6 +149,19 @@ waw_is_object( value )
     return isdefined( same );
 }
 
+// T6's compiler does not index a call's result (vm_rules GroupedObject).
+waw_index( value, key )
+{
+    return value[key];
+}
+
+// T4 reads ".size" of a parenthesized expression; T6's compiler does not
+// (vm_rules GroupedObject).
+waw_size( value )
+{
+    return value.size;
+}
+
 // T4 orders numbers only; T6 orders strings and localized strings too.
 waw_less( a, b )
 {
@@ -211,8 +224,7 @@ init()
     // extra bullet per shot (Double Tap 2.0, also a bullet beside every Ray
     // Gun bolt). WaW's engine default is 0; the map's perks only set the rate.
     setdvar( "perk_weapRateEnhanced", 0 );
-    if ( !isdefined( level.get_player_weapon_limit ) )
-        level.get_player_weapon_limit = ::waw_player_weapon_limit;
+
     level.waw2bo2_reported = [];
     if ( !isdefined( level.waw_effect ) )
         level.waw_effect = [];
@@ -231,18 +243,20 @@ init()
     maps\mp\waw\_waw2bo2_bo2weapons::init();
     maps\mp\waw\_waw2bo2_visions::init();
     maps\mp\waw\_waw2bo2_perk_table::init();
-    maps\mp\_utility::registerclientsys( "waw_sun" );
-    maps\mp\_utility::registerclientsys( "waw_vision_global" );
-    maps\mp\_utility::registerclientsys( "waw_vision_player" );
+    // T6 has 9 client systems (t6zm.exe sub_854C00: index > 8 refused) where T4 had 32, and
+    // WaW's own scripts register up to 8 (_load levelNotify/lsm, _music, _busing,
+    // _ambientpackage x2, _zombiemode zombify, _collectibles): compat shares one.
+    maps\mp\_utility::registerclientsys( "waw2bo2" );
+    level.waw2bo2_client_states = [];
+    level thread waw_client_states_on_spawn();
     level.waw2bo2_overlay_global = "_identity";
     level thread vision_overlay_players();
     level thread waw_player_fields();
     level thread waw_revive_waypoints();
-    level thread all_players_connected_bridge();
-    level thread first_player_ready_bridge();
+
     level thread stuck_zombie_monitor();
     level thread waw_window_paths();
-    level thread power_bridge();
+
     level thread waw_zone_bookkeeping();
     level thread waw_window_board_visibility();
     if ( !isdefined( level.zbarrier_zombie_tear_notetrack_override ) )
@@ -567,37 +581,6 @@ waw_setvisibletoplayer( player )
     self setvisibletoplayer( player );
 }
 
-// WaW's zombiemode framework turns the power on with flag "electricity_on";
-// BO2's with flag "power_on" (+ "electric_door" / client "power_on" notifies
-// and unpausing the perk machines). Keep both frameworks in step.
-power_bridge()
-{
-    if ( !isdefined( level.flag ) || !isdefined( level.flag["electricity_on"] ) )
-        flag_init( "electricity_on" );
-    level thread power_bridge_bo2_to_waw();
-    flag_wait( "electricity_on" );
-    // WaW perk scripts wait for these framework events before swapping models.
-    // BO2 power_on does not emit them; preserve WaW's network-frame ordering.
-    wait_network_frame();
-    level notify( "sleight_on" );
-    wait_network_frame();
-    level notify( "revive_on" );
-    wait_network_frame();
-    level notify( "doubletap_on" );
-    wait_network_frame();
-    level notify( "juggernog_on" );
-    wait_network_frame();
-    level notify( "Pack_A_Punch_on" );
-    if ( isdefined( level.flag["power_on"] ) && flag( "power_on" ) )
-        return;
-    level notify( "electric_door" );
-    waw_clientnotify( "power_on" );
-    if ( isdefined( level.flag["power_on"] ) )
-        flag_set( "power_on" );
-    level notify( "power_on" );
-    level thread maps\mp\waw\_waw2bo2_perks::perk_unpause_all_perks();
-}
-
 // The map's own zone manager owns level.zones (BO2's never starts). BO2 glue
 // still running (zbarrier windows, its zone lookups) reads the bookkeeping
 // BO2's manager kept beside it: the zone key list, the zones_initialized
@@ -634,13 +617,6 @@ waw_zone_bookkeeping()
 // deliberate no-op. Map damage overrides use the converter's _zm hooks.
 waw_setupcallbacks()
 {
-}
-
-power_bridge_bo2_to_waw()
-{
-    flag_wait( "power_on" );
-    if ( !flag( "electricity_on" ) )
-        flag_set( "electricity_on" );
 }
 
 // T6 ground movement can consume an upward impulse before leaving the floor.
@@ -1181,15 +1157,46 @@ waw_setvolfog( start, halfway, halfheight, baseheight, r, g, b, transition )
     setvolfog( start, halfway, halfheight, baseheight, r * r, g * g, b * b, transition );
 }
 
-// BO2 renderer controls live on clients. The state is retained for late joins.
+// BO2 renderer controls live on clients.
 waw_setsunlight( r, g, b )
 {
-    maps\mp\_utility::setclientsysstate( "waw_sun", r + " " + g + " " + b );
+    waw_client_state( "sun", r + " " + g + " " + b );
 }
 
 waw_resetsunlight()
 {
-    maps\mp\_utility::setclientsysstate( "waw_sun", "reset" );
+    waw_client_state( "sun", "reset" );
+}
+
+// compat's one client system carries "<kind> <state>"; it keeps only the last message, so
+// the level-wide states are kept here and sent again to each player that spawns.
+waw_client_state( kind, state, player )
+{
+    if ( isdefined( player ) )
+    {
+        maps\mp\_utility::setclientsysstate( "waw2bo2", kind + " " + state, player );
+        return;
+    }
+    level.waw2bo2_client_states[kind] = state;
+    maps\mp\_utility::setclientsysstate( "waw2bo2", kind + " " + state );
+}
+
+waw_client_states_on_spawn()
+{
+    for ( ;; )
+    {
+        level waittill( "connected", player );
+        player thread waw_client_states_resend();
+    }
+}
+
+waw_client_states_resend()
+{
+    self endon( "disconnect" );
+    self waittill( "spawned_player" );
+    kinds = getarraykeys( level.waw2bo2_client_states );
+    for ( i = 0; i < kinds.size; i++ )
+        waw_client_state( kinds[i], level.waw2bo2_client_states[kinds[i]], self );
 }
 
 // ---- animation ----
@@ -1251,6 +1258,32 @@ waw_native_hintstring( string )
 {
     if ( isdefined( string ) )
         self sethintstring( string );
+}
+
+// ---- dvars ----
+
+// T4's mapname is the WaW map's name; T6's is the converted project's. WaW scripts decide
+// by it: _load sets level.script from it, and _loadout gives the zombie loadout to a
+// "nazi_zombie_" map (else the campaign's default guns).
+waw_getdvar( name )
+{
+    if ( tolower( name ) == "mapname" && isdefined( level.waw2bo2_mapname ) )
+        return level.waw2bo2_mapname;
+    return getdvar( name );
+}
+
+// WaW's _load::all_players_connected sets all_players_are_connected "for use by code": the
+// engine ends the loading screen on it. T6 registers the dvar but never reads it (its only
+// reference is the registration in t6zm.exe sub_88A0D0); T6 ends the loading screen on
+// setinitialplayersconnected() (BO2's _zm::onallplayersready calls it at the same point).
+waw_setdvar( name, value )
+{
+    setdvar( name, value );
+    if ( tolower( name ) == "all_players_are_connected" && value + "" == "1" && !isdefined( level.waw2bo2_players_connected ) )
+    {
+        level.waw2bo2_players_connected = 1;
+        setinitialplayersconnected();
+    }
 }
 
 // ---- client dvars ----
@@ -1362,7 +1395,7 @@ waw_animscripted( notifyname, origin, angles, clip, mode, root )
         return;
     }
     // clip k: substate c<k> of state waw_scripted_<k / 60> (T6 allows 64 per state)
-    index = maps\mp\waw\_waw2bo2_zombie_behavior::waw_scripted_index( clip );
+    index = maps\mp\waw\_waw2bo2_actor_glue::waw_scripted_index( clip );
     state = undefined;
     if ( isdefined( index ) )
         state = "waw_scripted_" + int( index / 60 );
@@ -2101,72 +2134,6 @@ waw_getweaponslistprimaries()
 }
 
 
-// WaW's _load sets "all_players_connected" once every expected player is in,
-// and _callbackglobal::spawnPlayer (synchronize_players, then waittillframeend
-// before "spawned_player") comes after it: scripts waiting on the flag start
-// their "spawned_player" threads in time for the first spawn. BO2 spawns
-// before its own flag, so the first spawn is held the same way.
-all_players_connected_bridge()
-{
-    if ( !isdefined( level.flag ) || !isdefined( level.flag["all_players_connected"] ) )
-        flag_init( "all_players_connected" );
-    waw_hold_spawns();
-    while ( !waw_all_players_connected() && !flag( "initial_players_connected" ) )
-        wait 0.05;
-    waw_set_players_connected();
-}
-
-waw_hold_spawns()
-{
-    if ( !isdefined( level.spawnplayer ) )
-        waittillframeend;
-    if ( !isdefined( level.spawnplayer ) )
-        return;
-    level.waw_t6_spawnplayer = level.spawnplayer;
-    level.spawnplayer = ::waw_spawnplayer;
-}
-
-waw_all_players_connected()
-{
-    expected = getnumexpectedplayers();
-    return expected != 0 && getnumconnectedplayers() == expected;
-}
-
-waw_set_players_connected()
-{
-    if ( flag( "all_players_connected" ) )
-        return;
-    setdvar( "all_players_are_connected", "1" );
-    flag_set( "all_players_connected" );
-}
-
-waw_spawnplayer()
-{
-    self endon( "disconnect" );
-    if ( !isdefined( self.waw_first_spawn ) )
-    {
-        self.waw_first_spawn = 1;
-        if ( waw_all_players_connected() )
-            waw_set_players_connected();
-        flag_wait( "all_players_connected" );
-        waittillframeend;
-    }
-    self [[ level.waw_t6_spawnplayer ]]();
-}
-
-// WaW _callbackglobal notifies "first_player_ready" when the first player
-// connects (maps\_utility::wait_for_first_player waits on it); BO2 does not.
-first_player_ready_bridge()
-{
-    waittillframeend;
-    players = getplayers();
-    if ( players.size )
-        player = players[0];
-    else
-        level waittill( "connected", player );
-    level notify( "first_player_ready", player );
-}
-
 // WaW _zombiemode's connect handler gives every player a stats array
 // (kills/score/downs/revives/perks) that map scripts increment; BO2 has none.
 waw_player_fields()
@@ -2187,27 +2154,9 @@ waw_player_stats()
     {
         self.waw2bo2_grenade_monitor = 1;
         self thread waw_grenade_diagnostics();
-        self thread waw_inventory_size();
+
         self thread waw_hud_reload_state();
     }
-    // WaW sets score_total when a player connects (_zombiemode::onPlayerConnect),
-    // BO2 only at spawn; the map's power-up drop watcher sums it meanwhile
-    if ( !isdefined( self.score_total ) )
-    {
-        self.score_total = 0;
-        if ( isdefined( self.score ) )
-            self.score_total = self.score;
-    }
-    if ( isdefined( self.stats ) )
-        return;
-    self.stats = [];
-    self.stats["kills"] = 0;
-    self.stats["score"] = 0;
-    self.stats["downs"] = 0;
-    self.stats["revives"] = 0;
-    self.stats["perks"] = 0;
-    self.stats["headshots"] = 0;
-    self.stats["zombie_gibs"] = 0;
 }
 
 // T4's HUD reads the weapon state itself: the low ammo warning is not drawn
@@ -2226,40 +2175,6 @@ waw_hud_reload_state()
         reloading = now;
         self luinotifyevent( &"waw_hud_reloading", 1, reloading );
     }
-}
-
-// WaW Mule Kick packs keep self.InventorySize (2, or 3 with the perk) for the
-// map's own box and weapon scripts to read. With BO2 stock perks that pack no
-// longer runs: BO2's Mule Kick decides the limit, as for BO2's wall buys.
-waw_inventory_size()
-{
-    self endon( "disconnect" );
-    waittillframeend;
-    if ( !( isdefined( level.waw2bo2_stock_perks ) && level.waw2bo2_stock_perks ) )
-        return;
-    for ( ;; )
-    {
-        self.inventorysize = bo2_weapon_limit( self );
-        wait 0.1;
-    }
-}
-
-bo2_weapon_limit( player )
-{
-    if ( player hasperk( "specialty_additionalprimaryweapon" ) && isdefined( level.additionalprimaryweapon_limit ) )
-        return level.additionalprimaryweapon_limit;
-    return 2;
-}
-
-// BO2's wall buys, box and too-many-weapons monitor only count BO2's Mule
-// Kick. A WaW Mule Kick (its own perk, specialty_extraammo in community
-// packs) raises self.InventorySize instead: honor whichever is higher.
-waw_player_weapon_limit( player )
-{
-    limit = bo2_weapon_limit( player );
-    if ( isdefined( player.inventorysize ) && player.inventorysize > limit )
-        return player.inventorysize;
-    return limit;
 }
 
 // WaW's framework maintains these session counters in stats; T6 keeps
@@ -2479,7 +2394,7 @@ waw_visionsetnaked( vision, time )
     {
         if ( vision == "" )
             index = -1;
-        maps\mp\_utility::setclientsysstate( "waw_vision_player", "" + index, self );
+        waw_client_state( "vision_player", "" + index, self );
         self setvisionsetforplayer( vision, time );
         self.waw2bo2_overlay_vision = undefined;
         if ( key != "" )
@@ -2494,7 +2409,7 @@ waw_visionsetnaked( vision, time )
         players = getplayers();
         for ( i = 0; i < players.size; i++ )
             players[i] vision_overlay_update();
-        maps\mp\_utility::setclientsysstate( "waw_vision_global", "" + index );
+        waw_client_state( "vision_global", "" + index );
         if ( vision == "" )
             vision = "waw/_identity";
         visionsetnaked( vision, time );
@@ -2594,16 +2509,7 @@ waw_perk_emulated( perk )
 
 waw_setperk( perk )
 {
-    // With BO2 stock perks a perk the player does not own yet is BO2's
-    // give_perk (HUD, effects, loss on down). WaW scripts also take an owned
-    // perk away for a moment and give it back (d2p and galvaknuckles toggle
-    // Speed Cola around their animations): that stays an engine toggle.
-    if ( isdefined( level.waw2bo2_stock_perks ) && level.waw2bo2_stock_perks && !waw_perk_emulated( perk )
-        && !( isdefined( self.perks_active ) && isinarray( self.perks_active, perk ) ) )
-    {
-        self maps\mp\waw\_waw2bo2_perks::give_perk( perk, false );
-        return;
-    }
+
     if ( !waw_perk_emulated( perk ) )
     {
         // WaW's native Quick Revive only speeds up reviving another player;

@@ -16,6 +16,9 @@
 namespace w2b::gsc::port::zombiebehavior
 {
     inline constexpr const char* RUNTIME = "maps\\mp\\waw\\_waw2bo2_zombie_behavior";
+    // T6 actor setup the map's zombie and dog inits leave to WaW's engine (gsc_api
+    // zombie_runtime actor_glue calls it first in those inits).
+    inline constexpr const char* ACTOR_GLUE = "maps\\mp\\waw\\_waw2bo2_actor_glue";
     inline constexpr const char* SCRIPTED_STATE = "waw_scripted";
     inline constexpr const char* SCRIPTED_NOTIFY = "waw_scripted_anim";
     inline constexpr int SCRIPTED_CHUNK = 60;
@@ -52,6 +55,8 @@ namespace w2b::gsc::port::zombiebehavior
     util::Json StageActorMovement(Sources& sources, const std::filesystem::path& outRoot, const std::filesystem::path& bo2Root, const util::Json& definition,
                                 const std::optional<std::string>& mapName = std::nullopt, const FindXanim* find = nullptr);
 
+    std::string ScriptedIndexSource(std::vector<std::string> clips);
+    std::string ActorGlueSource(std::vector<std::string> scriptedClips);
     std::string RuntimeSource(const util::Json& definition, const std::optional<std::string>& speedFunction,
                               const std::optional<std::string>& selectionFunction = std::nullopt,
                               const std::optional<std::string>& speedStateFunction = std::nullopt, bool sourceMembership = false,

@@ -20,6 +20,9 @@ namespace w2b::gsc::port
 
     namespace
     {
+        // the animtree the map linker puts in every map zone (OAT BSPLinker::AddDefaultRequiredAssets)
+        const std::string FXANIM_TREE = "fxanim_props";
+
         std::string S(const util::Json& value)
         {
             return value.get<std::string>();
@@ -103,7 +106,10 @@ namespace w2b::gsc::port
         for (const auto& [waw, staged] : tables)
             lines.push_back("    level.waw2bo2_tables[" + Dumps(waw) + "] = " + Dumps(staged) + ";");
         if (wawMap && !wawMap->empty())
+        {
+            lines.push_back("    level.waw2bo2_mapname = \"" + *wawMap + "\";");
             lines.push_back("    level.waw_script = \"" + *wawMap + "\";");
+        }
         lines.push_back("    level.waw_zombie_var_overrides = [];");
         for (const auto& [name, value] : zombieVarOverrides)
             lines.push_back("    level.waw_zombie_var_overrides[" + Dumps(name) + "] = " + Dumps(value) + ";");
@@ -637,6 +643,47 @@ waw_tesla_network_choke()
         }
         files::WriteText(mainGsc, source);
         return true;
+    }
+
+    std::string LevelEntrySource(const std::string& mapName)
+    {
+        std::vector<std::string> lines{
+            "// waw2bo2: the level script T6 runs (generated). WaW starts a level with the map's",
+            "// main(); so does this: the map's own scripts run from there.",
+            "",
+            "main()",
+            "{",
+            std::string("    ") + COMPAT + "::init();",
+        };
+        lines.push_back("    maps\\mp\\waw\\_waw2bo2_animtrees::init();");
+        lines.push_back("    " + PortedPath("maps\\" + mapName) + "::main();");
+        lines.push_back("}");
+        lines.push_back("");
+        return Join(lines, "\n");
+    }
+
+    void WriteLevelEntry(const fs::path& mainGsc, const fs::path& outRoot, const std::string& mapName, const std::vector<std::string>& animtrees)
+    {
+        // BO2's client glue declares fxanim_props (clientscripts\mp\zombies\_players::on_connect ->
+        // _fxanim.csc), and T6 drops a client whose trees the server lacks ("Couldn't find animtree
+        // 'fxanim_props' on the server"); stock maps declare it in their server _fx (zm_buried_fx).
+        auto trees = animtrees;
+        if (std::find(trees.begin(), trees.end(), FXANIM_TREE) == trees.end())
+            trees.push_back(FXANIM_TREE);
+        files::WriteText(outRoot / "maps" / "mp" / "waw" / "_waw2bo2_animtrees.gsc", AnimtreesSource(trees));
+        files::WriteText(mainGsc, LevelEntrySource(mapName));
+    }
+
+    void WriteLinkerRequiredScripts(const fs::path& outRoot, const std::string& project)
+    {
+        // OAT's BSPLinker::AddDefaultRequiredAssets puts these level scripts in every map zone,
+        // as stock maps ship them; T6 itself resolves only the level script's main (sub_846630),
+        // and nothing calls these: the map's own scripts run its ambience and effects.
+        const std::string text = "// waw2bo2: required by the map linker (generated); the map's own scripts run this part.\nmain()\n{\n}\n";
+        for (const auto& [folder, name] : {std::pair<const char*, std::string>{"maps/mp", project + "_amb.gsc"},
+                                           {"maps/mp", project + "_fx.gsc"},
+                                           {"clientscripts/mp", project + "_fx.csc"}})
+            files::WriteText(outRoot / folder / files::FromUtf8(name), text);
     }
 
     std::string PrecacheSource(const std::vector<std::string>& models)

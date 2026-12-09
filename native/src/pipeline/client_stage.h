@@ -22,6 +22,7 @@ namespace w2b::pipeline
         std::set<std::string> soundNames;
         bool characters = false;
         util::Json mapClient; // the scripts report's client section, null without map client scripts
+        std::string wawMap;   // the WaW map's name, which its scripts read as mapname
     };
 
     struct ClientFinish

@@ -2,12 +2,10 @@
 #include "client_stage.h"
 
 #include "core/files.h"
-#include "core/regex.h"
 #include "extract/cache.h"
 #include "finish.h"
 #include "gsc/port/api.h"
 #include "gsc/port/clientport.h"
-#include "gsc/port/generators.h"
 #include "modutil.h"
 #include "weapons/weapon.h"
 
@@ -54,47 +52,12 @@ namespace w2b::pipeline
             }
             return source;
         }
-
-        // Every power-up the server includes registers its clientfields on both
-        // sides (_zm_powerups add_zombie_powerup), and T6 refuses to start when
-        // the client and server registrations differ ("Client and server
-        // clientfield registrations don't match"). The client main is BO2's
-        // template with a fixed include list; the map's own includes (Kill
-        // House: bonfire_sale) are mirrored into it.
-        void IncludeServerPowerups(const fs::path& projectRoot, std::string& clientText, std::vector<std::string>& warnings)
-        {
-            static const regex::Regex serverInclude(R"re(\binclude_(?:zombie_)?powerup\s*\(\s*"([^"]+)"\s*\))re", regex::IGNORECASE);
-            static const regex::Regex clientInclude(R"re(\binclude_powerup\s*\(\s*"([^"]+)"\s*\))re", regex::IGNORECASE);
-            std::set<std::string> server;
-            for (const auto& path : files::RGlob(projectRoot / "maps", ".gsc"))
-                for (const auto& row : serverInclude.FindAll(files::ReadText(path)))
-                    server.insert(mod::Lower(row[0]));
-            std::set<std::string> client;
-            for (const auto& row : clientInclude.FindAll(clientText))
-                client.insert(mod::Lower(row[0]));
-            std::string added, names;
-            for (const auto& name : server)
-                if (!client.contains(name))
-                {
-                    added += "\n    include_powerup( \"" + name + "\" );";
-                    names += (names.empty() ? "" : ", ") + name;
-                }
-            if (added.empty())
-                return;
-            const std::string head = "include_powerups()\n{";
-            const auto at = clientText.find(head);
-            if (at == std::string::npos)
-                throw StepError("ValueError", "client main has no include_powerups() to mirror the server's power-ups (" + names + ") into");
-            clientText.insert(at + head.size(), added);
-            warnings.push_back("CLIENT_POWERUPS_MIRRORED " + names + ": included by the server scripts; the client registers the same clientfields");
-        }
     } // namespace
 
     ClientFinish FinishClientScripts(const ClientFinishRequest& request)
     {
         const auto& projectRoot = request.projectRoot;
         const auto& project = request.project;
-        const auto& roots = request.roots;
         const auto& fxTable = request.fxTable;
         const auto& soundNames = request.soundNames;
         const auto compat = extract::ResourceRoot() / "src/waw2bo2/compat";
@@ -108,38 +71,28 @@ namespace w2b::pipeline
                 weaponTable[k] = v.get<std::string>();
         }
         std::vector<std::string> warnings;
-        auto environment = FlameEnvironment(files::ReadText(compat / "_waw2bo2_environment.csc"), content);
-        const auto tesla = gsc::port::clientport::StageTesla(roots, projectRoot, fxTable, weaponTable, soundNames);
-        if (!tesla.empty())
-            ReplaceFirst(environment, "init()\n{", "init()\n{\n" + tesla);
+        const auto environment = FlameEnvironment(files::ReadText(compat / "_waw2bo2_environment.csc"), content);
         files::WriteText(projectRoot / "clientscripts/mp/waw/_waw2bo2_environment.csc", environment);
-        const auto clientMain = projectRoot / "clientscripts/mp" / files::FromUtf8(project + ".csc");
-        if (request.characters)
-            gsc::port::HookBo2ClientCharacters(clientMain);
-        auto clientText = files::ReadText(clientMain);
-        // The donor's fog-volume monitor selects its own vision every frame.
-        for (const std::string fog = "    level thread init_fog_vol_to_visionset();\n"; clientText.find(fog) != std::string::npos;)
-            clientText.erase(clientText.find(fog), fog.size()); // str.replace: every occurrence
-        const std::string hook = "    clientscripts\\mp\\waw\\_waw2bo2_environment::init();\n";
-        if (clientText.find(std::string(util::Strip(hook))) == std::string::npos)
-            ReplaceFirst(clientText, "    start_zombie_stuff();", "    start_zombie_stuff();\n" + hook);
+        // the client level script T6 runs: the map's own client main(), as in WaW
+        std::string start = "    // the map ships no client script; T6's client still waits for its local client\n    waitforclient( 0 );\n";
         auto mapClient = request.mapClient;
         if (!mapClient.is_null() && !(mapClient.is_object() && mapClient.empty()))
         {
-            // the map's client main runs once BO2's client main has set up its runtime
-            const auto clientHook = gsc::port::clientport::FinishMapClient(projectRoot, mapClient, fxTable, weaponTable, soundNames);
+            start = gsc::port::clientport::FinishMapClient(projectRoot, mapClient, fxTable, weaponTable, soundNames);
             for (const auto& name : mapClient.value("unbound_fx", Json::array()))
                 warnings.push_back("CLIENT_FX_UNBOUND " + name.get<std::string>() + ": loaded by the map's client scripts, not converted");
-            const std::string marker = "    waitforclient( 0 );";
-            if (clientText.find(std::string(util::Strip(clientHook))) == std::string::npos)
-            {
-                if (clientText.find(marker) == std::string::npos)
-                    throw StepError("ValueError", files::Utf8(clientMain.filename()) + ": no waitforclient( 0 ) to start the map client before");
-                ReplaceFirst(clientText, marker, clientHook + marker);
-            }
         }
-        IncludeServerPowerups(projectRoot, clientText, warnings);
-        files::WriteText(clientMain, clientText);
+        else
+            warnings.push_back("CLIENT_NO_MAP_SCRIPT the map ships no client script: the client level script only waits for its local client");
+        files::WriteText(projectRoot / "clientscripts/mp" / files::FromUtf8(project + ".csc"),
+                         "// waw2bo2: the client level script T6 runs (generated). WaW starts the client with the\n"
+                         "// map's client main(); so does this, after compat's client systems.\nmain()\n{\n"
+                         // the WaW map's name, which compat's waw_client_getdvar answers for mapname
+                         "    level.waw2bo2_mapname = \"" + request.wawMap + "\";\n"
+                         "    clientscripts\\mp\\waw\\_waw2bo2_environment::init();\n"
+                         // the map's room, package and music declarations on T6's audio runtime (WriteAmbCsc)
+                         "    thread clientscripts\\mp\\" + project + "_amb::main();\n" +
+                             start + "}\n");
         return {std::move(warnings), std::move(mapClient)};
     }
 } // namespace w2b::pipeline

@@ -49,6 +49,13 @@ namespace w2b::gsc::port
     std::vector<std::string> DropPreservedTemplateInits(const std::filesystem::path& mainGsc, const std::filesystem::path& outRoot,
                                                         const std::optional<std::filesystem::path>& mainCsc = std::nullopt);
     bool HookBo2Main(const std::filesystem::path& mainGsc, const std::string& mapName);
+    // The level script T6 runs (maps/mp/<project>::main, t6zm.exe sub_43D2E0): compat, the
+    // animtrees script models play, then the map's own main().
+    std::string LevelEntrySource(const std::string& mapName);
+    void WriteLevelEntry(const std::filesystem::path& mainGsc, const std::filesystem::path& outRoot, const std::string& mapName,
+                         const std::vector<std::string>& animtrees);
+    // the empty <project>_amb/_fx level scripts the map linker puts in every map zone
+    void WriteLinkerRequiredScripts(const std::filesystem::path& outRoot, const std::string& project);
     std::string PrecacheSource(const std::vector<std::string>& models);
     std::pair<std::string, std::vector<std::string>> GuardMissingModelCalls(const std::string& source, const std::set<std::string>& missing);
     std::vector<std::string> Bo2Scripts(const std::filesystem::path& outRoot);

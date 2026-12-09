@@ -2,11 +2,9 @@
 
 init()
 {
-    waw_register_system( "waw_sun", ::sun_state );
     level.waw_global_vision = [];
     level.waw_player_vision = [];
-    waw_register_system( "waw_vision_global", ::global_vision_state );
-    waw_register_system( "waw_vision_player", ::player_vision_state );
+    waw_register_system( "waw2bo2", ::compat_state );
     level thread waw_frames();
 }
 
@@ -107,6 +105,19 @@ waw_not_equal( a, b )
     return !same;
 }
 
+// T6's compiler does not index a call's result (vm_rules GroupedObject).
+waw_index( value, key )
+{
+    return value[key];
+}
+
+// T4 reads ".size" of a parenthesized expression; T6's compiler does not
+// (vm_rules GroupedObject).
+waw_size( value )
+{
+    return value.size;
+}
+
 // T4 orders numbers only; T6 orders strings and localized strings too.
 waw_less( a, b )
 {
@@ -147,6 +158,25 @@ waw_register_system( name, callback )
         level._systemstates[name] = spawnstruct();
     if ( !isdefined( level._systemstates[name].callback ) )
         level._systemstates[name].callback = callback;
+}
+
+// compat's one client system (see waw_client_state in _waw2bo2_compat.gsc): "<kind> <state>"
+compat_state( localclientnum, message )
+{
+    if ( !isdefined( message ) || message == "" )
+        return;
+    space = issubstr( message, " " );
+    if ( !space )
+        return;
+    words = strtok( message, " " );
+    kind = words[0];
+    state = getsubstr( message, kind.size + 1 );
+    if ( kind == "sun" )
+        sun_state( localclientnum, state );
+    else if ( kind == "vision_global" )
+        global_vision_state( localclientnum, state );
+    else if ( kind == "vision_player" )
+        player_vision_state( localclientnum, state );
 }
 
 global_vision_state( localclientnum, state )
@@ -262,6 +292,15 @@ waw_playloopat( clientnum, alias, origin, fade )
 waw_getsoundvolume( id )
 {
     return 0;
+}
+
+// T4's mapname is the WaW map's name, T6's the converted project's (see waw_getdvar on the
+// server); the client level script sets level.waw2bo2_mapname.
+waw_client_getdvar( name )
+{
+    if ( tolower( name ) == "mapname" && isdefined( level.waw2bo2_mapname ) && level.waw2bo2_mapname != "" )
+        return level.waw2bo2_mapname;
+    return getdvar( name );
 }
 
 waw_setclientdvar( name, value )

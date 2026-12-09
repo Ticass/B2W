@@ -363,7 +363,6 @@ namespace w2b::pipeline
     std::pair<std::vector<std::string>, std::string> CompileScripts(const fs::path& stage, const std::string& project, const fs::path& bo2, const fs::path& unlinker)
     {
         const auto projectRoot = stage / "zone_raw" / files::FromUtf8(project);
-        gsc::port::EnsureOwnedClientBootstrap(projectRoot, bo2);
         ValidateOwnedInitCalls(projectRoot, project);
         const auto scripts = MapScripts(projectRoot, project);
         const auto work = stage / "script_build";

@@ -16,6 +16,7 @@ namespace w2b::gsc::port::clientport
 
     namespace
     {
+        constexpr std::string_view CLIENT_CALLBACKS = "clientscripts\\_callbacks";
         const std::map<std::string, std::string> CLIENT_RUNTIME{
             {"clientscripts\\_load", "BO2's clientscripts\\mp\\zombies\\_load starts the client VM"},
             {"clientscripts\\_callbacks", "engine callbacks are answered by BO2's clientscripts\\mp\\_callbacks"},
@@ -23,13 +24,17 @@ namespace w2b::gsc::port::clientport
         const std::map<std::pair<std::string, std::string>, std::string> CLIENT_MODULE_FUNCTIONS{{{"clientscripts\\_audio", "playloopat"}, "waw_playloopat"}};
         const std::map<std::string, std::string> CLIENT_METHODS{
             {"setlightintensity", "waw_setlightintensity"}, {"getlightintensity", "waw_getlightintensity"}, {"haseyes", "waw_haseyes"}, {"delete", "waw_client_delete"}};
+        // playlocalsound: WaW's 2D local sound with an id; T6's two-argument playsound is the same
+        // (BO2's own last stand: "id = playsound( clientnum, "chr_heart_beat" )" + setsoundvolume)
         const std::map<std::string, std::string> CLIENT_BUILTINS{{"playsound", "waw_client_playsound"},
+                                                                 {"playlocalsound", "waw_client_playsound"},
                                                                  {"setvolfog", "waw_client_setvolfog"},
                                                                  {"syncsystemstates", "waw_syncsystemstates"},
                                                                  {"updatedvarsfromprofile", "waw_updatedvarsfromprofile"},
                                                                  {"getsoundvolume", "waw_getsoundvolume"},
                                                                  {"getplayers", "waw_client_getplayers"},
                                                                  {"setclientdvar", "waw_setclientdvar"},
+                                                                 {"getdvar", "waw_client_getdvar"},
                                                                  {"prof_begin", "waw_prof"},
                                                                  {"prof_end", "waw_prof"},
                                                                  {"spawnfx", "waw_spawnfx"},
@@ -102,6 +107,66 @@ namespace w2b::gsc::port::clientport
                     return false;
             }
             return false;
+        }
+
+        // the arguments of the call whose name is tokens[name]
+        int CallArguments(const Tokens& tokens, const long long name)
+        {
+            if (At(tokens, name + 1).text != "(")
+                return 0;
+            int depth = 0, commas = 0;
+            bool any = false;
+            for (long long i = name + 1; i < static_cast<long long>(tokens.size()); i++)
+            {
+                const auto& text = tokens[i].text;
+                if (In(text, {"(", "["}))
+                    depth++;
+                else if (In(text, {")", "]"}) && --depth == 0)
+                    break;
+                else if (depth == 1 && text == ",")
+                    commas++;
+                if (i > name + 1 && !text.empty())
+                    any = true;
+            }
+            return any ? commas + 1 : 0;
+        }
+
+        // WaW client builtins T6 lacks: each call goes to a generated stub that reports itself
+        // once, as the server port's stubs do (_waw2bo2_stubs.gsc). Names the script defines or
+        // includes, ported or stock T6, are never stubbed.
+        void StubMissingBuiltins(Tokens& tokens, const std::vector<Ref>& refs, const std::set<std::string>& visible,
+                                 const std::vector<std::string>& included, const T6Api& api, std::map<std::string, int>& stubs)
+        {
+            for (const auto& ref : refs)
+            {
+                auto& token = tokens[ref.index];
+                if (token.text.empty() || ref.qualifier || ref.pointer || token.text.find("::") != std::string::npos)
+                    continue;
+                const auto low = Lower(ref.name);
+                if (visible.count(low) || (ref.method ? api.clientMethods : api.clientBuiltins).count(low))
+                    continue;
+                if (std::any_of(included.begin(), included.end(), [&](const std::string& path) { return api.Defines(path, low); }))
+                    continue;
+                const auto stub = "stub_" + low;
+                stubs[stub] = std::max(stubs[stub], CallArguments(tokens, static_cast<long long>(ref.index)));
+                token.text = std::string(CLIENT_STUBS) + "::" + stub;
+            }
+        }
+
+        std::string ClientStubSource(const std::map<std::string, int>& stubs)
+        {
+            std::string text = std::string(PORT_HEADER) + " WaW client builtins T6 lacks; each reports itself once.\n\n"
+                               "report( name )\n{\n    if ( !isdefined( level.waw2bo2_client_reported ) )\n        level.waw2bo2_client_reported = [];\n"
+                               "    if ( isdefined( level.waw2bo2_client_reported[name] ) )\n        return;\n    level.waw2bo2_client_reported[name] = 1;\n"
+                               "    println( \"WAW2BO2 unsupported client builtin \" + name );\n}\n";
+            for (const auto& [stub, count] : stubs)
+            {
+                std::vector<std::string> params;
+                for (int i = 0; i < count; i++)
+                    params.push_back("p" + std::to_string(i));
+                text += "\n" + stub + "( " + Join(params, ", ") + " )\n{\n    report( \"" + stub.substr(5) + "\" );\n}\n";
+            }
+            return text;
         }
 
         void BindLiteral(Token& token, const std::map<std::string, std::string>& effects, const std::map<std::string, std::string>& weapons,
@@ -195,21 +260,28 @@ namespace w2b::gsc::port::clientport
     }
 
     util::Json PortMapClient(Sources& sources, const std::string& mapName, const fs::path& outRoot, const std::map<std::string, std::string>& staged,
-                           const std::set<std::string>& builtins, const std::map<std::string, std::set<std::string>>& declared)
+                           const std::set<std::string>& builtins, const std::map<std::string, std::set<std::string>>& declared, const T6Api* wholeMapApi)
     {
+        const bool wholeMap = wholeMapApi != nullptr;
+        std::map<std::string, int> stubs;
         const auto mainPath = CLIENT_PREFIX + Lower(mapName);
         if (!sources.Get(mainPath, ".csc"))
             return util::Json::object();
         util::Json report = util::Json::object();
         report["entry"] = Ported(mainPath);
-        for (const char* key : {"modules", "events", "fx", "dropped", "missing", "runtime", "compat", "renamed"})
+        for (const char* key : {"modules", "events", "fx", "dropped", "missing", "runtime", "compat", "renamed", "unsupported"})
             report[key] = util::Json::array();
+        // A whole-map port runs WaW's client framework too (_load, _audio...), and WaW's
+        // _callbacks, the client entry T4's engine called (T6 calls BO2's, which forwards).
         std::set<std::string> skip;
-        for (const auto& [k, _] : CLIENT_RUNTIME)
-            skip.insert(k);
+        if (!wholeMap)
+            for (const auto& [k, _] : CLIENT_RUNTIME)
+                skip.insert(k);
         for (const auto& [k, _] : staged)
             skip.insert(k);
         std::vector<std::string> order, queue{mainPath};
+        if (wholeMap)
+            queue.push_back(std::string(CLIENT_CALLBACKS));
         std::set<std::string> seen;
         while (!queue.empty())
         {
@@ -236,7 +308,7 @@ namespace w2b::gsc::port::clientport
                 return path;
             if (const auto s = staged.find(path); s != staged.end())
                 return s->second;
-            if (CLIENT_RUNTIME.count(path) || InList(report["missing"], path))
+            if (!wholeMap && (CLIENT_RUNTIME.count(path) || InList(report["missing"], path)))
             {
                 if (!InList(report["runtime"], path))
                     report["runtime"].push_back(path);
@@ -265,7 +337,7 @@ namespace w2b::gsc::port::clientport
             std::set<std::pair<long long, long long>> statements;
             for (const auto& ref : refs)
             {
-                if (!main || !(main->bodyOpen < ref.index && ref.index < main->bodyClose) || ref.pointer)
+                if (wholeMap || !main || !(main->bodyOpen < ref.index && ref.index < main->bodyClose) || ref.pointer)
                     continue;
                 const auto qualifier = ref.qualifier ? std::optional<std::string>(ClientNorm(*ref.qualifier)) : std::nullopt;
                 if ((qualifier && skip.count(*qualifier)) || (!qualifier && Lower(ref.name) == "waitforclient"))
@@ -361,6 +433,13 @@ namespace w2b::gsc::port::clientport
                 if (!InList(report["compat"], low))
                     report["compat"].push_back(low);
             }
+            if (wholeMapApi)
+            {
+                std::vector<std::string> included;
+                for (const auto& inc : script->includes)
+                    included.push_back(target(inc));
+                StubMissingBuiltins(tokens, refs, visible, included, *wholeMapApi, stubs);
+            }
             for (long long i = 0; i < static_cast<long long>(tokens.size()); i++)
             {
                 auto& t = tokens[i];
@@ -390,6 +469,12 @@ namespace w2b::gsc::port::clientport
             files::WriteText(outRoot / files::FromUtf8(Replace(Ported(path), "\\", "/") + ".csc"), std::string(PORT_HEADER) + " Source: " + path + ".csc\n" + Emit(ported));
             report["modules"].push_back(Ported(path));
         }
+        if (!stubs.empty())
+        {
+            files::WriteText(outRoot / files::FromUtf8(Replace(CLIENT_STUBS, "\\", "/") + ".csc"), ClientStubSource(stubs));
+            for (const auto& [name, _] : stubs)
+                report["unsupported"].push_back(name);
+        }
         report["events"] = std::vector<std::string>(events.begin(), events.end());
         report["vm_rules"] = {{"loops_watched", vm.watched}, {"loops", vm.loops}, {"switches", vm.switches}, {"vectors", vm.vectors},
                               {"logic_values", vm.logic}, {"array_comparisons", vm.arrays}, {"string_comparisons", vm.comparisons}};
@@ -403,21 +488,14 @@ namespace w2b::gsc::port::clientport
     namespace
     {
         constexpr std::string_view CLIENT_GLUE_SOURCE = R"GSC( T6 glue around the map's own client scripts.
-#include clientscripts\mp\_utility;
 
 init()
 {
-    // WaW's _load answered a server clientnotify through its levelNotify
-    // system with a level notify carrying the local client. Compat
-    // waw_clientnotify sends every message through BO2's levelNotify system,
-    // the path measured to reach the client (2026-11-10 probe: "pac0"/"tp0"
-    // arrived, "pl1"/"t2d" never came as systems of their own). The named
-    // systems stay registered; waw_deliver takes whichever arrives first.
-@FORWARDS@    forward_notify( "levelNotify", ::waw_level_notify );
     @ENTRY@::main();
-    // BO2's connect path (zombies\_players::on_connect) runs its own
-    // _fx::fx_init before level.onplayerconnect: its light mixer would take
-    // the map's lights and its createfx playback would double the map's
+    // T6 answers a local client's connect with BO2's clientscripts\mp\_callbacks
+    // (the client entry its engine calls), whose _players::on_connect runs
+    // BO2's _fx::fx_init before level.onplayerconnect: its light mixer would
+    // take the map's lights and its createfx playback would double the map's
     // effects. Both are handed to the map's own _fx at the same connect.
     level.waw_createfxent = level.createfxent;
     level.createfxent = undefined;
@@ -433,51 +511,12 @@ init()
         level.struct_class_names["classname"]["light"] = undefined;
     level.waw_client_connect = level.onplayerconnect;
     level.onplayerconnect = ::on_connect;
-    if ( getdvar( "waw_client_sound_debug" ) == "1" )
-        println( "WAW CLIENT GLUE ready, createfx " + isdefined( level.waw_createfxent ) );
     // The map's main can wait (its own client modules do), and a local client
     // that connected meanwhile has already been through BO2's connect path
-    // (zombies\_players::on_connect) without this hook: its lights and
-    // createfx would never start (2026-11-10, no fires or lights).
+    // without this hook: its lights and createfx would never start.
     players = getlocalplayers();
     for ( i = 0; i < players.size; i++ )
         level thread on_connect( i, 1 );
-}
-
-// What clientscripts\mp\_utility::registersystem stores, without its
-// script-side limit of 32 systems (BO2's own systems already use many).
-forward_notify( name, callback )
-{
-    if ( !isdefined( level._systemstates ) )
-        level._systemstates = [];
-    if ( !isdefined( level._systemstates[name] ) )
-        level._systemstates[name] = spawnstruct();
-    level._systemstates[name].callback = callback;
-    if ( !isdefined( level.waw_forwarded ) )
-        level.waw_forwarded = [];
-    level.waw_forwarded[name] = 1;
-}
-
-waw_level_notify( localclientnum, state )
-{
-    if ( getdvar( "waw_client_sound_debug" ) == "1" && isdefined( state ) )
-        println( "WAW CLIENT LEVELNOTIFY " + state );
-    if ( isdefined( state ) && state != "" )
-        waw_deliver( state, localclientnum );
-}
-
-// One level notify per message even when both of its paths deliver it.
-waw_deliver( state, localclientnum )
-{
-    if ( !isdefined( level.waw_delivered ) )
-        level.waw_delivered = [];
-    now = getrealtime();
-    if ( isdefined( level.waw_delivered[state] ) && now - level.waw_delivered[state] < 100 )
-        return;
-    level.waw_delivered[state] = now;
-    if ( getdvar( "waw_client_sound_debug" ) == "1" )
-        println( "WAW CLIENT DELIVER " + state );
-    level notify( state, localclientnum );
 }
 
 // late: the client connected before init installed this (BO2 already ran
@@ -489,8 +528,6 @@ on_connect( localclientnum, late )
     if ( isdefined( level.waw_connected[localclientnum] ) )
         return;
     level.waw_connected[localclientnum] = 1;
-    if ( getdvar( "waw_client_sound_debug" ) == "1" )
-        println( "WAW CLIENT CONNECT " + localclientnum + " late " + isdefined( late ) );
     if ( isdefined( level.waw_client_connect ) && !isdefined( late ) )
         level thread [[ level.waw_client_connect ]]( localclientnum );
     if ( isdefined( level.waw_createfxent ) )
@@ -499,10 +536,8 @@ on_connect( localclientnum, late )
     // WaW's lights are never made mixer lights (they drew with colour 0).
     if ( level.waw_light_structs.size )
         level.struct_class_names["classname"]["light"] = level.waw_light_structs;
-    // WaW _callbacks::localclientconnect -> _load effects_init -> _fx::fx_init
 @CONNECT@}
-@HANDLERS@)GSC";
-    } // namespace
+)GSC";    } // namespace
 
     std::string FinishMapClient(const fs::path& projectRoot, util::Json& report, const std::map<std::string, std::string>& effects,
                                 const std::map<std::string, std::string>& weapons, const std::set<std::string>& soundNames)
@@ -523,22 +558,18 @@ on_connect( localclientnum, late )
                     BindLiteral(tokens[i], effects, weapons, soundNames);
             files::WriteText(dest, Emit(tokens));
         }
-        std::vector<std::string> events;
-        if (report.contains("events"))
-            for (const auto& e : report["events"])
-                events.push_back(e.get<std::string>());
+        // WaW's engine called _callbacks::localclientconnect, whose effects_init_<n> notify starts
+        // _load's _fx::fx_init; without the map's _callbacks, the map's _fx starts directly.
+        const auto callbacks = Ported(std::string(CLIENT_CALLBACKS));
         const auto fxModule = std::string(PORTED_PREFIX) + "_fx";
-        std::string forwards, handlers;
-        for (size_t i = 0; i < events.size(); i++)
-        {
-            forwards += "    forward_notify( \"" + events[i] + "\", ::waw_notify_" + std::to_string(i) + " );\n";
-            handlers += "\nwaw_notify_" + std::to_string(i) + "( localclientnum, state )\n{\n    waw_deliver( \"" + events[i] + "\", localclientnum );\n}\n";
-        }
+        std::string connect;
+        if (InList(modules, callbacks))
+            connect = "    " + callbacks + "::localclientconnect( localclientnum );\n";
+        else if (InList(modules, fxModule))
+            connect = "    " + fxModule + "::fx_init( localclientnum );\n";
         auto glue = std::string(PORT_HEADER) + std::string(CLIENT_GLUE_SOURCE);
-        glue = Replace(glue, "@FORWARDS@", forwards);
         glue = Replace(glue, "@ENTRY@", report["entry"].get<std::string>());
-        glue = Replace(glue, "@CONNECT@", InList(modules, fxModule) ? "    " + fxModule + "::fx_init( localclientnum );\n" : "");
-        glue = Replace(glue, "@HANDLERS@", handlers);
+        glue = Replace(glue, "@CONNECT@", connect);
         files::WriteText(projectRoot / files::FromUtf8(Replace(CLIENT_GLUE, "\\", "/") + ".csc"), glue);
         return "    " + std::string(CLIENT_GLUE) + "::init();\n";
     }

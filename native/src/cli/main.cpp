@@ -81,7 +81,7 @@ namespace
                    "       waw2bo2n gsc-check <folder|script> [--bo2] [--dump <file>]\n"
                    "       waw2bo2n gsc-link <folder of translated scripts> [<path prefix>...]\n"
                    "       waw2bo2n gsc-rules <in.gsc> <out.gsc> <runtime script>\n"
-                   "       waw2bo2n gsc-port <corpus> <stock WaW scripts> <BO2 folder> <output> [<map>...]\n",
+                   "       waw2bo2n gsc-port <corpus> <stock WaW scripts> <BO2 folder> <output> [<map>...] [--whole-map]\n",
                    stderr);
         return 2;
     }

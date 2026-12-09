@@ -119,12 +119,23 @@ namespace w2b::gsc::port
         return "waw_anim_" + Lower(name);
     }
 
+    bool IsAnimationRef(const Tokens& tokens, const long long i)
+    {
+        // "%" after a value is modulo; anywhere else it names an animation (also after "==", "!=",
+        // "&&": WaW's animscripts\combat_utility: throwAnim == %prone_grenade_a)
+        if (At(tokens, i).text != "%" || At(tokens, i + 1).kind != Kind::Ident)
+            return false;
+        const auto& prev = At(tokens, i - 1);
+        const bool afterValue = (prev.kind == Kind::Ident && prev.Low() != "return") || prev.kind == Kind::Path || prev.kind == Kind::Number
+                                || prev.kind == Kind::String || In(prev.text, {")", "]"});
+        return !afterValue;
+    }
+
     std::set<std::string> AnimationNames(const Tokens& tokens)
     {
         std::set<std::string> names;
         for (long long i = 1; i < Len(tokens) - 1; i++)
-            if (At(tokens, i).text == "%" && At(tokens, i + 1).kind == Kind::Ident
-                && In(At(tokens, i - 1).text, {"(", ",", "=", "[", "return", "[["}))
+            if (IsAnimationRef(tokens, i))
                 names.insert(At(tokens, i + 1).Low());
         return names;
     }
@@ -142,7 +153,7 @@ namespace w2b::gsc::port
                 At(tokens, i + 1).text = "\"" + tree + "\"";
                 At(tokens, i + 1).kind = Kind::String;
             }
-            else if (t.text == "%" && At(tokens, i + 1).kind == Kind::Ident && In(At(tokens, i - 1).text, {"(", ",", "=", "[", "return", "[["}))
+            else if (IsAnimationRef(tokens, i))
             {
                 t.text = "";
                 At(tokens, i + 1).text = "\"" + At(tokens, i + 1).text + "\"";
@@ -719,7 +730,7 @@ namespace w2b::gsc::port
     bool UsesAnimations(const Tokens& tokens, const long long start, const long long end)
     {
         for (long long i = start + 1; i < end; i++)
-            if (At(tokens, i).text == "%" && At(tokens, i + 1).kind == Kind::Ident && In(At(tokens, i - 1).text, {"(", ",", "=", "[", "return", "[["}))
+            if (IsAnimationRef(tokens, i))
                 return true;
         return false;
     }

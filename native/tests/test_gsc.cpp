@@ -137,6 +137,22 @@ TEST_CASE("T4's results where T6's differ", "[gsc]")
     CHECK(lower("if ( b && c ) d();") == "if ( b && c ) d();");
     CHECK(lower("if ( e( b && c ) ) d();") == "if ( e( b && !( !( c ) ) ) ) d();");
     CHECK(lower("return !( b && c );") == "return !( b && c );");
+    // a member of a parenthesized expression: T4 reads it, T6's compiler does not
+    const auto compact = [&](const std::string& body) {
+        auto text = lower(body);
+        std::erase(text, ' ');
+        return text;
+    };
+    CHECK(compact("a = ( getnodearray( b, \"c\" ) ).size > 0;") == "a=getnodearray(b,\"c\").size>0;");
+    CHECK(compact("a = (( b.c )).d;") == "a=b.c.d;");
+    CHECK(compact("a = ( b[0] )[1];") == "a=b[0][1];");
+    CHECK(compact("a = ( b + c ).size;") == "a=run::waw_size((b+c));");
+    CHECK(compact("a = int( getdvar( \"b\" )[c] );") == "a=int(run::waw_index(getdvar(\"b\"),c));");
+    CHECK(compact("a = ( b() )[c + 1];") == "a=run::waw_index((b()),c+1);");
+    CHECK(compact("if ( a ) b()[0] thread c( d );") == "if(a){waw2bo2_object=run::waw_index(b(),0);waw2bo2_objectthreadc(d);}");
+    CHECK(lower("e(); b() c();") == "e();{ waw2bo2_object =  b(); waw2bo2_object  c(); }");
+    CHECK(compact("e(); b()[0] c(); b()[0] d();") ==
+          "e();{waw2bo2_object=run::waw_index(b(),0);waw2bo2_objectc();}{waw2bo2_object=run::waw_index(b(),0);waw2bo2_objectd();}");
     CHECK(lower("a = b[c && d[0]];") == "a = b[c && !( !( d[0] ) )];");
     // comparisons
     CHECK(lower("a = []; if ( a == b.d ) c();") == "a = []; if ( run::waw_equal( a , b.d ) ) c();");

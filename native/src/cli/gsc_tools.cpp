@@ -159,8 +159,17 @@ namespace w2b::cli
         return 0;
     }
 
-    int GscPort(const Arguments& args)
+    int GscPort(const Arguments& arguments)
     {
+        Arguments args;
+        bool wholeMap = false;
+        for (const auto& arg : arguments)
+        {
+            if (arg == "--whole-map")
+                wholeMap = true;
+            else
+                args.push_back(arg);
+        }
         if (args.size() < 4)
             return 2;
         const auto stock = files::FromUtf8(args[1]), bo2 = files::FromUtf8(args[2]), out = files::FromUtf8(args[3]);
@@ -169,6 +178,7 @@ namespace w2b::cli
         gsc::port::SetCompatDir(compat);
         const auto api = gsc::port::T6Api::Load(compat / "t6_script_api.json", fs::path());
         gsc::port::PortMapOptions options;
+        options.wholeMap = wholeMap;
         for (const auto& entry : fs::directory_iterator(bo2 / "raw/animtrees"))
             if (entry.path().extension() == ".atr")
                 options.animtrees.insert(files::Utf8(entry.path().stem()));
@@ -192,8 +202,12 @@ namespace w2b::cli
             {
                 gsc::port::Sources sources(map.roots, {}, stock, {});
                 sources.BindZombieFramework("maps/" + map.name);
-                const auto client = gsc::port::clientport::PortMapClient(sources, map.name, root,
-                                                                         gsc::port::clientport::StagedClientModules(map.name, "zm_corpus_waw"), builtins, {});
+                // a whole-map port keeps WaW's Tesla client library with the rest (scripts_stage)
+                auto staged = gsc::port::clientport::StagedClientModules(map.name, "zm_corpus_waw");
+                if (options.wholeMap)
+                    staged.erase("clientscripts\\_zombiemode_tesla");
+                const auto client = gsc::port::clientport::PortMapClient(sources, map.name, root, staged, builtins, {},
+                                                                         options.wholeMap ? &api : nullptr);
                 modules = client.contains("modules") ? client["modules"].size() : 0;
                 auto mapOptions = options;
                 mapOptions.clientPorted = modules != 0;

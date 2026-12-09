@@ -28,6 +28,9 @@ namespace w2b::gsc::port
         std::optional<ActorTemplates> actorTemplate;
         bool stockMap = false;
         bool clientPorted = false;
+        // Port the map's whole script tree, WaW framework included (_load, _callbacksetup,
+        // _zombiemode...), and run it from the map's main(): no BO2 framework underneath.
+        bool wholeMap = false;
     };
 
     std::map<std::string, std::set<std::string>> DiscoverAnimationDependencies(const Sources& sources, const T6Api& api, const std::string& mapName,

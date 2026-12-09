@@ -67,7 +67,7 @@ namespace w2b::gsc::port
         const auto* drivenTable = ApiGet(ApiSection("source_driven"), Norm(path));
         const auto* glue = drivenTable ? ApiGet(*drivenTable, "glue") : nullptr;
         const auto counterpart = ApiString(A["core_scripts"], Norm(path));
-        if (glue && !glue->empty() && counterpart && !counterpart->empty() && ApiListHas(ApiSection("preserved_scripts"), Norm(path)))
+        if (!sources.wholeMap && glue && !glue->empty() && counterpart && !counterpart->empty() && ApiListHas(ApiSection("preserved_scripts"), Norm(path)))
         {
             std::set<size_t> headers;
             for (const auto& [_, fn] : script->functions)
@@ -182,13 +182,17 @@ namespace w2b::gsc::port
         ResolveRefs(tokens, *script, whereFile, includedBo2, defs, std::nullopt, &neutralizedRanges);
         report.rewrites["WaW POI record comparisons use positions on T6"] += BridgePoiRecordComparisons(tokens);
         report.rewrites["WaW contact-kill monitors own AI attacks"] += BridgeContactKillAttacks(tokens, *script);
-        report.rewrites["WaW being_revived reads bridged to T6 revive state"] += BridgeReviveReads(tokens);
-        report.rewrites["WaW session stat reads bridged to T6 counters"] += BridgePlayerStatReads(tokens);
-        report.rewrites["WaW is_drinking flag bridged to BO2's drink counter"] += BridgeDrinkingFlag(tokens);
-        report.rewrites["WaW score writes keep T6's persistent score"] += BridgeScoreWrites(tokens);
+        // these hand the map's state to BO2's systems; a whole-map port runs none of them
+        if (!sources.wholeMap)
+        {
+            report.rewrites["WaW being_revived reads bridged to T6 revive state"] += BridgeReviveReads(tokens);
+            report.rewrites["WaW session stat reads bridged to T6 counters"] += BridgePlayerStatReads(tokens);
+            report.rewrites["WaW is_drinking flag bridged to BO2's drink counter"] += BridgeDrinkingFlag(tokens);
+            report.rewrites["WaW score writes keep T6's persistent score"] += BridgeScoreWrites(tokens);
+            report.rewrites["WaW team-held zombie vars mirrored to BO2's teams"] += MirrorTeamZombieVars(tokens);
+        }
         report.rewrites["WaW HUD network font scales decoded"] += BridgeFontScales(tokens);
         report.rewrites["run-time HUD material names -> converted table"] += BridgeDynamicHudMaterials(tokens);
-        report.rewrites["WaW team-held zombie vars mirrored to BO2's teams"] += MirrorTeamZombieVars(tokens);
         const std::string header = "// Translated from World at War by waw2bo2 (gscport). Source: " + whereFile + "\n";
         return header + VmRules(Emit(tokens), whereFile);
     }
@@ -494,7 +498,7 @@ namespace w2b::gsc::port
         const long long stop = end.value_or(static_cast<long long>(tokens.size())) - 1;
         for (long long i = std::max(start, 1LL); i < stop; i++)
         {
-            if (At(tokens, i).text != "%" || At(tokens, i + 1).kind != Kind::Ident || !In(At(tokens, i - 1).text, {"(", ",", "=", "[", "return", "[["}))
+            if (!IsAnimationRef(tokens, i))
                 continue;
             const auto name = At(tokens, i + 1).Low();
             if (available.count(name))
