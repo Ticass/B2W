@@ -5,8 +5,10 @@
 #include "gsc/port/util.h"
 #include "gsc/tokens.h"
 #include "pipeline/finish.h"
+#include "sound/bank.h"
 #include "weapons/stage.h"
 
+#include <cstring>
 #include <map>
 #include <set>
 
@@ -80,11 +82,97 @@ namespace w2b::pipeline
                     discovered[key] = source;
             }
         }
+
+        // T6's notetrack prefix table (t6zm.exe, next to "detach clip left") has rmbnt# and plays the named
+        // rumble, dropping the client when it is not registered ("Could not play rumble asset '%s' because it
+        // was not registered and loaded."). T4's table (CoDWaW.exe, next to "No XModel loaded for item index")
+        // has sndnt#, footstep_, dogstep_, sound_ and anim_gunhand only, and no rmbnt# string exists in it: in
+        // WaW the note played nothing. Decompiled proof is open (docs/RUN_THE_WHOLE_MAP_PLAN.md).
+        constexpr std::string_view RUMBLE_NOTE = "rmbnt#";
+        constexpr char PLAIN_SEPARATOR = '_'; // same length: offsets and frames stay as staged
+
+        struct Note
+        {
+            std::size_t offset; // of the name in the raw animation
+            std::string name;
+            uint16_t frame;
+        };
+
+        // the note section of a raw v17 xanim: count byte, then name\0 frame(u16) per note, to the end
+        std::vector<Note> ReadNotes(const std::string& raw)
+        {
+            uint16_t version = 0;
+            if (raw.size() >= 2)
+                std::memcpy(&version, raw.data(), 2);
+            if (raw.size() < 7 || version != 17)
+                throw std::invalid_argument("rumble notes require a raw v17 animation");
+            // NotificationOffsetOf reads without bounds: past the data is no valid section
+            const auto start = sound::NotificationOffsetOf(raw + std::string(1 << 16, '\0'));
+            if (start >= raw.size())
+                throw std::invalid_argument("raw animation has no valid notification suffix");
+            std::vector<Note> notes;
+            std::size_t pos = start + 1;
+            for (int n = 0; n < static_cast<unsigned char>(raw[start]); ++n)
+            {
+                const auto end = raw.find('\0', pos);
+                if (end == std::string::npos || end + 3 > raw.size())
+                    throw std::invalid_argument("raw animation has no valid notification suffix");
+                uint16_t frame = 0;
+                std::memcpy(&frame, raw.data() + end + 1, 2);
+                notes.push_back({pos, raw.substr(pos, end - pos), frame});
+                pos = end + 3;
+            }
+            if (pos != raw.size())
+                throw std::invalid_argument("raw animation has no valid notification suffix");
+            return notes;
+        }
+    }
+
+    std::vector<IgnoredRumbleNote> IgnoreRumbleNotes(const fs::path& xanimRoot)
+    {
+        std::vector<IgnoredRumbleNote> ignored;
+        std::error_code error;
+        if (!fs::is_directory(xanimRoot, error))
+            return ignored;
+        for (const auto& path : files::GlobSuffix(xanimRoot, ""))
+        {
+            if (!fs::is_regular_file(path, error))
+                continue;
+            std::string raw;
+            if (!files::ReadBytes(path, raw))
+                throw std::runtime_error("cannot read " + files::Utf8(path));
+            if (raw.find(RUMBLE_NOTE) == std::string::npos)
+                continue;
+            const auto animation = weapons::PosixPath(path.lexically_relative(xanimRoot));
+            std::vector<Note> notes;
+            try
+            {
+                notes = ReadNotes(raw);
+            }
+            catch (const std::invalid_argument& e)
+            {
+                throw std::invalid_argument(std::string(e.what()) + ": xanim/" + animation);
+            }
+            const std::size_t before = ignored.size();
+            for (const auto& note : notes)
+            {
+                if (!note.name.starts_with(RUMBLE_NOTE))
+                    continue;
+                raw[note.offset + RUMBLE_NOTE.size() - 1] = PLAIN_SEPARATOR;
+                ignored.push_back({animation, note.name, raw.substr(note.offset, note.name.size()), note.frame});
+            }
+            if (ignored.size() != before)
+                files::WriteBytes(path, raw);
+        }
+        return ignored;
     }
 
     util::Json RumbleStage::ToJson() const
     {
-        return {{"files", files}, {"missing", missing}, {"native_profiles", nativeProfiles}};
+        util::Json notes = util::Json::array();
+        for (const auto& n : ignoredNotes)
+            notes.push_back({{"animation", n.animation}, {"note", n.note}, {"renamed", n.renamed}, {"frame", n.frame}});
+        return {{"files", files}, {"missing", missing}, {"native_profiles", nativeProfiles}, {"ignored_notes", notes}};
     }
 
     RumbleStage StageRumbles(const fs::path& project, const std::vector<fs::path>& roots, const fs::path& nativeRaw)
@@ -122,7 +210,7 @@ namespace w2b::pipeline
                 weapons::CopySource(source, target);
             staged.push_back(name);
         }
-        return {std::move(staged), {missing.begin(), missing.end()}, {native.begin(), native.end()}};
+        return {std::move(staged), {missing.begin(), missing.end()}, {native.begin(), native.end()}, IgnoreRumbleNotes(project / "xanim")};
     }
     catch (const std::invalid_argument& error)
     {

@@ -10,6 +10,7 @@
 #include "pipeline/csvtable.h"
 #include "pipeline/geometry_materials.h"
 #include "pipeline/modzone.h"
+#include "pipeline/rumbles.h"
 #include "gsc/port/rewrites.h"
 #include "gsc/port/staging.h"
 #include "gsc/port/zombiebehavior.h"
@@ -622,4 +623,61 @@ TEST_CASE("an uncompressed 32-bit map IWD image reads as RGBA", "[textures]")
     const auto image = w2b::textures::ReadDds(*dds);
     CHECK(image.format == w2b::textures::Format::rgba);
     CHECK(image.ConvertPixels(image.payload) == std::string("\x10\x20\x30\x40", 4));
+}
+
+TEST_CASE("Rumble notes T4 never played become plain notes in staged xanims", "[pipeline]")
+{
+    namespace fs = std::filesystem;
+    struct Fixture
+    {
+        fs::path root = fs::temp_directory_path() / ("w2b-rumble-notes-" + std::to_string(std::random_device{}()));
+        bool created = fs::create_directory(root);
+        ~Fixture()
+        {
+            if (created)
+            {
+                std::error_code error;
+                fs::remove_all(root, error);
+            }
+        }
+    } fixture;
+    REQUIRE(fixture.created);
+    // raw v17, 2 frames, no bones, no delta: the note section starts at byte 10
+    const std::string header("\x11\x00\x02\x00\x00\x00\x00\x00\x00\x00", 10);
+    const auto note = [](const std::string& name, const uint16_t frame)
+    { return name + std::string(1, '\0') + static_cast<char>(frame & 0xff) + static_cast<char>(frame >> 8); };
+    const auto animation = [&](const std::vector<std::pair<std::string, uint16_t>>& notes)
+    {
+        std::string raw = header + static_cast<char>(notes.size());
+        for (const auto& [name, frame] : notes)
+            raw += note(name, frame);
+        return raw;
+    };
+    const auto xanim = fixture.root / "xanim";
+    const auto reload = animation({{"sndnt#fly_mag_out", 3}, {"rmbnt#reload_clipout", 4}, {"rmbnt#reload_rechamber", 300}, {"end", 1}});
+    const auto plain = animation({{"sndnt#fly_mag_out", 3}, {"end", 1}});
+    w2b::files::WriteBytes(xanim / "viewmodel_reload", reload);
+    w2b::files::WriteBytes(xanim / "sub/viewmodel_idle", plain);
+
+    const auto ignored = IgnoreRumbleNotes(xanim);
+
+    REQUIRE(ignored.size() == 2);
+    CHECK(ignored[0].animation == "viewmodel_reload");
+    CHECK(ignored[0].note == "rmbnt#reload_clipout");
+    CHECK(ignored[0].renamed == "rmbnt_reload_clipout");
+    CHECK(ignored[0].frame == 4);
+    CHECK(ignored[1].renamed == "rmbnt_reload_rechamber");
+    CHECK(ignored[1].frame == 300);
+    // only the names change: size, note count, order and frames stay
+    std::string staged;
+    REQUIRE(w2b::files::ReadBytes(xanim / "viewmodel_reload", staged));
+    CHECK(staged == animation({{"sndnt#fly_mag_out", 3}, {"rmbnt_reload_clipout", 4}, {"rmbnt_reload_rechamber", 300}, {"end", 1}}));
+    std::string untouched;
+    REQUIRE(w2b::files::ReadBytes(xanim / "sub/viewmodel_idle", untouched));
+    CHECK(untouched == plain);
+    CHECK(IgnoreRumbleNotes(xanim).empty());
+
+    // a rumble note outside a readable note section is reported, not skipped
+    w2b::files::WriteBytes(xanim / "broken", reload + "x");
+    CHECK_THROWS_AS(IgnoreRumbleNotes(xanim), std::invalid_argument);
 }

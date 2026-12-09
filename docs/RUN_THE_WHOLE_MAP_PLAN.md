@@ -263,6 +263,18 @@ and is installed as `zm_ccube_waw`. In-game probes so far:
    (T6 needs it registered and loaded). If WaW has no such rumble at all (it is not in
    WaW's `raw/rumble`; check the zones), measure what T4 does with a notetrack naming a
    missing rumble before choosing (report, never fake).
+   Found: the cz75 notes are `rmbnt#reload_clipout`, `rmbnt#reload_clipin` and
+   `rmbnt#reload_rechamber` (raw v17 note sections of the map's xanims). WaW ships no
+   `rumble/reload_*` (Mod Tools `raw/rumble`, stock iwds, the map's zones and iwd). T6's
+   notetrack prefix table (`t6zm.exe`, beside "detach clip left") holds `rmbnt#`; WaW's
+   (`CoDWaW.exe`, beside "No XModel loaded for item index") holds only `sndnt#`, `footstep_`,
+   `dogstep_`, `sound_` and `anim_gunhand`, and no `rmbnt#` string exists in `CoDWaW.exe` or
+   `sp_tool.exe`: in WaW the note played nothing. Fixed for now (the user's call: ignore the
+   rumble, don't crash): `IgnoreRumbleNotes` (`rumbles.cpp`, run by `StageRumbles`) renames
+   every staged `rmbnt#<name>` note to `rmbnt_<name>` (same length, frames, count and order),
+   reported as `XANIM_RUMBLE_NOTE_IGNORED` and in the content report's `rumbles.ignored_notes`.
+   **Open:** decompiled proof (T4's notetrack handler has no rumble branch; T6's `rmbnt#` branch
+   reaches the drop).
    The "nazi zombie tes" text stays on screen: check the map's credit HUD (`credit*`) in WaW
    for how it ends.
 

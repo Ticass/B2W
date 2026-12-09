@@ -712,6 +712,9 @@ namespace w2b::pipeline
         content["rumbles"] = rumbles.ToJson();
         for (const auto& name : rumbles.missing)
             errors.push_back("RUMBLE_DEPENDENCY_MISSING " + name);
+        for (const auto& note : rumbles.ignoredNotes)
+            warnings.push_back("XANIM_RUMBLE_NOTE_IGNORED xanim/" + note.animation + " frame " + std::to_string(note.frame) + ": " + note.note +
+                               " -> " + note.renamed + " (T4 played no rumble for it; T6 drops on an unregistered one)");
         // write_zone
         {
             // sorted(model_names.get(m, m) for m in ...): two models may share an identity
