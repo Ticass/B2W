@@ -273,8 +273,14 @@ and is installed as `zm_ccube_waw`. In-game probes so far:
    rumble, don't crash): `IgnoreRumbleNotes` (`rumbles.cpp`, run by `StageRumbles`) renames
    every staged `rmbnt#<name>` note to `rmbnt_<name>` (same length, frames, count and order),
    reported as `XANIM_RUMBLE_NOTE_IGNORED` and in the content report's `rumbles.ignored_notes`.
-   **Open:** decompiled proof (T4's notetrack handler has no rumble branch; T6's `rmbnt#` branch
-   reaches the drop).
+   Decompiled proof: in `t6zm.exe` (Plutonium) the client notetrack handler `sub_79E960`
+   ends with `strncmp(note, "rmbnt#", 6) == 0` -> `sub_4DCCA0(..., note + 6, ...)` ->
+   `sub_7BA580`, which raises `sub_6013A0(1, "Could not play rumble asset '%s' because it was
+   not registered and loaded.")` when the name is not registered. In `t4sp.exe` the handler
+   `sub_442320` (called from `sub_461170`, `sub_4621E0`) compares the note, with the
+   case-insensitive `strnicmp` `sub_5F69E0`, against `anim_gunhand = "left"/"right"`,
+   `footstep_`, `dogstep_`, `sound_`, `end` and `sndnt#` only, and `t4sp.exe` holds no
+   `rmbnt` string: no rumble branch.
    The "nazi zombie tes" text stays on screen: check the map's credit HUD (`credit*`) in WaW
    for how it ends.
 

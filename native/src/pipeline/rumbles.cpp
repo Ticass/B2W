@@ -83,11 +83,12 @@ namespace w2b::pipeline
             }
         }
 
-        // T6's notetrack prefix table (t6zm.exe, next to "detach clip left") has rmbnt# and plays the named
-        // rumble, dropping the client when it is not registered ("Could not play rumble asset '%s' because it
-        // was not registered and loaded."). T4's table (CoDWaW.exe, next to "No XModel loaded for item index")
-        // has sndnt#, footstep_, dogstep_, sound_ and anim_gunhand only, and no rmbnt# string exists in it: in
-        // WaW the note played nothing. Decompiled proof is open (docs/RUN_THE_WHOLE_MAP_PLAN.md).
+        // T6 (t6zm.exe Plutonium): the client notetrack handler sub_79E960 ends with
+        // `if (!strncmp(note, "rmbnt#", 6)) sub_4DCCA0(..., note + 6, ...)`, which plays the rumble through
+        // sub_7BA580; an unregistered name there raises sub_6013A0(1, "Could not play rumble asset '%s' because
+        // it was not registered and loaded.") and drops the client. T4 (t4sp.exe): the handler sub_442320 tests
+        // only anim_gunhand, footstep_, dogstep_, sound_, end and sndnt#, and t4sp.exe has no rmbnt string at
+        // all: in WaW the note played nothing.
         constexpr std::string_view RUMBLE_NOTE = "rmbnt#";
         constexpr char PLAIN_SEPARATOR = '_'; // same length: offsets and frames stay as staged
 
