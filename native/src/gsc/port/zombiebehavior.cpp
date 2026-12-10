@@ -1473,8 +1473,10 @@ waw2bo2_zombie_actor_glue()
     waw2bo2_disable_react();
     // the template's actor capsule (72 tall broke upstairs windows)
     self setphysparams( 15, 0, 48 );
-    // WaW engine zombie melee: 60 (ai melee weapon)
-    self.meleedamage = 60;
+    // T4 hits a player with the actor weapon's meleeDamage (t4sp.exe
+    // sub_54FF60); compat's player damage callback applies it in place of
+    // T6's ai_meleeDamage. A weaponless actor holds the default weapon.
+    self.waw_melee_damage = maps\mp\waw\_waw2bo2_actor_melee::damage();
     // T4's engine dispatches actor damage to the map's global callbacks.
     self thread waw2bo2_actor_damage();
     self thread waw2bo2_actor_sound_cleanup();
@@ -1606,6 +1608,13 @@ waw2bo2_dog_combat_signal()
         for (size_t k = 0; k < clips.size(); k++)
             text += "    if ( clip == %" + clips[k] + " )\n        return " + std::to_string(k) + ";\n";
         return text + "    return undefined;\n}\n";
+    }
+
+    std::string ActorMeleeSource(const std::optional<int> damage)
+    {
+        return "// waw2bo2: the melee damage of WaW's default weapon, which a weaponless actor holds (generated)\n"
+               "damage()\n{\n    return " +
+               (damage ? std::to_string(*damage) : std::string("undefined")) + ";\n}\n";
     }
 
     std::string ActorGlueSource(std::vector<std::string> scriptedClips)

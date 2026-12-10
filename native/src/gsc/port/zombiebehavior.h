@@ -57,6 +57,9 @@ namespace w2b::gsc::port::zombiebehavior
 
     std::string ScriptedIndexSource(std::vector<std::string> clips);
     std::string ActorGlueSource(std::vector<std::string> scriptedClips);
+    inline constexpr const char* ACTOR_MELEE_SCRIPT = "_waw2bo2_actor_melee.gsc";
+    // the script the actor glue reads its WaW melee damage from; undefined keeps T6's ai_meleeDamage
+    std::string ActorMeleeSource(std::optional<int> damage);
     std::string RuntimeSource(const util::Json& definition, const std::optional<std::string>& speedFunction,
                               const std::optional<std::string>& selectionFunction = std::nullopt,
                               const std::optional<std::string>& speedStateFunction = std::nullopt, bool sourceMembership = false,

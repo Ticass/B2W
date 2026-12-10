@@ -300,6 +300,7 @@ namespace w2b::gsc::port
             files::WriteText(outDir / "_waw2bo2_water_bullets.gsc", waterbullets::WaterBulletsSource({}));
             files::WriteText(outDir / BO2_WEAPONS_SCRIPT, Bo2WeaponsSource());
             files::WriteText(outDir / "_waw2bo2_actor_glue.gsc", zombiebehavior::ActorGlueSource(ScriptedClips(options)));
+            files::WriteText(outDir / zombiebehavior::ACTOR_MELEE_SCRIPT, zombiebehavior::ActorMeleeSource(std::nullopt));
         }
 
         void RemoveGeneratedScripts(const fs::path& outDir)

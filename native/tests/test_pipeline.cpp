@@ -236,6 +236,13 @@ TEST_CASE("the map's player damage callback leaves T6's engine callback to compa
     CHECK(text.find("[[level.waw_callbackplayerdamage]]") != std::string::npos);
 }
 
+TEST_CASE("an actor's WaW melee damage is undefined without the default weapon's data", "[pipeline]")
+{
+    using w2b::gsc::port::zombiebehavior::ActorMeleeSource;
+    CHECK(ActorMeleeSource(150).find("return 150;") != std::string::npos);
+    CHECK(ActorMeleeSource(std::nullopt).find("return undefined;") != std::string::npos);
+}
+
 TEST_CASE("an animated model keeps several root bones", "[pipeline]")
 {
     const auto model = [] {

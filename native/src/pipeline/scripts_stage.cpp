@@ -19,6 +19,7 @@
 #include "gsc/port/zombiebehavior.h"
 #include "gsc/tokens.h"
 #include "modutil.h"
+#include "weapons/weapon.h"
 
 #include <algorithm>
 #include <map>
@@ -115,6 +116,30 @@ namespace w2b::pipeline
         private:
             extract::StockWaw* stock_;
         };
+
+        // T4's actor melee (t4sp.exe sub_54FF60) deals the actor weapon's meleeDamage. A WaW
+        // zombie aitype names no weapon, so the actor holds defaultweapon, which WaW loads
+        // from its common zone.
+        std::optional<int> DefaultWeaponMeleeDamage(const std::vector<fs::path>& roots, extract::StockWaw* stock, extract::WawSource* source,
+                                                    std::vector<std::string>& warnings)
+        {
+            const std::string name = "defaultweapon";
+            Resolver resolver(roots, stock);
+            auto file = resolver.Find("weapon", name);
+            if (!file && source)
+                if (const auto compiled = source->Compile("weapon", name))
+                {
+                    file = Resolver({*compiled}, nullptr).Find("weapon", name);
+                    if (file)
+                        warnings.push_back("WAW_SOURCE_ASSET weapon " + name + ": in no compiled WaW zone; read from WaW Mod Tools");
+                }
+            if (!file)
+            {
+                warnings.push_back("WAW_ASSET_ABSENT weapon " + name + ": zombie melee keeps T6's ai_meleeDamage");
+                return std::nullopt;
+            }
+            return static_cast<int>(weapons::NumericField(weapons::ReadInfo(*file), "meleeDamage"));
+        }
 
         // list(dict.fromkeys(paths))
         std::vector<fs::path> Dedupe(const std::vector<fs::path>& paths)
@@ -470,6 +495,8 @@ namespace w2b::pipeline
             errors.push_back("scripts: " + x);
         files::WriteText(projectRoot / "maps/mp/waw/_waw2bo2_assets.gsc", port::AssetsSource({}, mapName));
         files::WriteText(projectRoot / "maps/mp/waw/_waw2bo2_oneway.gsc", port::oneway::OnewaySource());
+        files::WriteText(projectRoot / "maps/mp/waw" / port::zombiebehavior::ACTOR_MELEE_SCRIPT,
+                         port::zombiebehavior::ActorMeleeSource(DefaultWeaponMeleeDamage(modelRoots, stock, modToolsSource, warnings)));
         {
             std::vector<std::string> names(portReport.unsupported.order.begin(), portReport.unsupported.order.end());
             std::sort(names.begin(), names.end());

@@ -2680,6 +2680,10 @@ waw_engine_callbacks()
 // a hit. T6 has none of these dvars and passed the raw hit: one hit downed.
 waw_player_damage( einflictor, eattacker, idamage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, timeoffset, boneindex )
 {
+    // T6's actor melee deals ai_meleeDamage (t6zm.exe dvar) plus a little; T4's
+    // deals the actor weapon's meleeDamage plus rand() % 5 (t4sp.exe sub_54FF60)
+    if ( smeansofdeath == "MOD_MELEE" && isdefined( eattacker ) && isdefined( eattacker.waw_melee_damage ) )
+        idamage = eattacker.waw_melee_damage + randomint( 5 );
     idamage = waw_player_damage_scaled( idamage, idflags, smeansofdeath );
     // before the map installs its callbacks the damage still lands, as T4's
     // CodeCallback_PlayerDamage falls back to _callbackglobal's
@@ -2735,6 +2739,13 @@ waw_engine_player()
     // setclientplayersprinttime); T6 sprints for the per-client time BO2 sets
     // at connect (_globallogic_player::callback_playerconnect).
     self setclientplayersprinttime( getdvarfloat( "player_sprintTime" ) );
+    // The server's sprint allowance is per player in T6 too: every BO2 map sets
+    // it in its character setup (zm_nuked, zm_buried, zm_highrise: duration 4,
+    // cooldown 0), and a player nothing set it for never sprints (playtest 7:
+    // sprint held, issprinting 0). T4 has no per-player allowance: its movement
+    // reads the player_sprintTime and player_sprintRechargePause dvars.
+    self setsprintduration( getdvarfloat( "player_sprintTime" ) );
+    self setsprintcooldown( getdvarfloat( "player_sprintRechargePause" ) );
     // Escape opens the script main menu; waw_menu.lua shows WaW's pause menu
     // inside LUI's "class" menu, the one BO2 sets on join.
     self setclientscriptmainmenu( "class" );
