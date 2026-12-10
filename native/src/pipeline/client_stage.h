@@ -34,4 +34,8 @@ namespace w2b::pipeline
     // The client mains: environment script, Tesla, characters and the map's own client main.
     // Throws StepError("ValueError") when the BO2 client main has no waitforclient( 0 ).
     ClientFinish FinishClientScripts(const ClientFinishRequest& request);
+
+    // The T4 sound driver's bus names (sound_ir/driver_globals.json) in index order, up to the
+    // first unnamed slot: what T4's GetBusCount counts and GetBusName returns.
+    std::vector<std::string> WawBusNames(const std::filesystem::path& driverGlobals);
 } // namespace w2b::pipeline

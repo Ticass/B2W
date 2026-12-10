@@ -32,6 +32,8 @@ namespace w2b::gsc::port::clientport
                                                                  {"syncsystemstates", "waw_syncsystemstates"},
                                                                  {"updatedvarsfromprofile", "waw_updatedvarsfromprofile"},
                                                                  {"getsoundvolume", "waw_getsoundvolume"},
+                                                                 {"getbuscount", "waw_getbuscount"},
+                                                                 {"getbusname", "waw_getbusname"},
                                                                  {"getplayers", "waw_client_getplayers"},
                                                                  {"setclientdvar", "waw_setclientdvar"},
                                                                  {"getdvar", "waw_client_getdvar"},

@@ -12,6 +12,7 @@
 #include "pipeline/modzone.h"
 #include "gsc/port/generators.h"
 #include "pipeline/animtree_check.h"
+#include "pipeline/client_stage.h"
 #include "pipeline/rumbles.h"
 #include "gsc/port/rewrites.h"
 #include "gsc/port/staging.h"
@@ -348,6 +349,16 @@ TEST_CASE("weapon info strings read as WaW's Info_ValueForKey", "[pipeline]")
     CHECK(*fields.Find("clipSize") == "8");
     CHECK(*fields.Find("damage") == "5");
     CHECK(fields.fields.size() == 2);
+}
+
+TEST_CASE("WaW's bus count stops at the driver's first unnamed bus slot", "[pipeline]")
+{
+    const auto file = std::filesystem::temp_directory_path() / "w2b_bus_globals.json";
+    w2b::files::WriteText(file, R"({"buses":[{"index":1,"name":"music"},{"index":0,"name":"full_vol"},)"
+                                R"({"index":2,"name":""},{"index":3,"name":"ui"}]})");
+    const auto names = w2b::pipeline::WawBusNames(file);
+    std::filesystem::remove(file);
+    CHECK(names == std::vector<std::string>{"full_vol", "music"});
 }
 
 TEST_CASE("a guard on a dvar nothing sets folds", "[pipeline]")

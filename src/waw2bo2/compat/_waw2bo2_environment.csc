@@ -4,8 +4,25 @@ init()
 {
     level.waw_global_vision = [];
     level.waw_player_vision = [];
+    level.waw_buses = [];
     waw_register_system( "waw2bo2", ::compat_state );
     level thread waw_frames();
+}
+
+// ---- sound buses ----
+
+// T4 GetBusCount (t4sp.exe 0x66C970 -> sub_6AF320) counts the named buses of the
+// sound driver's bus table (soundaliases/globals/bus.csv), and GetBusName(i)
+// (0x66CAC0) returns the i-th name. T6 has neither; the build writes WaW's table
+// into level.waw_buses (client_stage BusEnvironment, from the T4 driver globals).
+waw_getbuscount()
+{
+    return level.waw_buses.size;
+}
+
+waw_getbusname( index )
+{
+    return level.waw_buses[index];
 }
 
 // ---- T4's script VM where T6's differs (see _waw2bo2_compat.gsc) ----

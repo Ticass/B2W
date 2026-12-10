@@ -52,7 +52,39 @@ namespace w2b::pipeline
             }
             return source;
         }
+
+        // compat's GetBusCount/GetBusName answer from WaW's bus table, as T4's engine did.
+        std::string BusEnvironment(std::string source, const fs::path& content, std::vector<std::string>& warnings)
+        {
+            const auto globalsPath = content / "sound_ir/driver_globals.json";
+            if (!IsFile(globalsPath))
+            {
+                warnings.push_back("CLIENT_BUSES no T4 sound driver globals (sound_ir/driver_globals.json): GetBusCount answers 0");
+                return source;
+            }
+            const std::string eol = source.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+            const std::string empty = "level.waw_buses = [];";
+            std::string lines = empty;
+            for (const auto& name : WawBusNames(globalsPath))
+                lines += eol + "    level.waw_buses[level.waw_buses.size] = \"" + name + "\";";
+            ReplaceFirst(source, empty, lines);
+            return source;
+        }
     } // namespace
+
+    // T4's GetBusCount (t4sp.exe sub_6AF320) counts the bus table's slots up to the first
+    // with an empty name.
+    std::vector<std::string> WawBusNames(const fs::path& driverGlobals)
+    {
+        std::map<long long, std::string> byIndex;
+        const auto globals = mod::Json(driverGlobals);
+        for (const auto& bus : globals.at("buses"))
+            byIndex[bus.at("index").get<long long>()] = bus.value("name", "");
+        std::vector<std::string> names;
+        for (auto it = byIndex.find(0); it != byIndex.end() && !it->second.empty() && it->first == static_cast<long long>(names.size()); ++it)
+            names.push_back(it->second);
+        return names;
+    }
 
     ClientFinish FinishClientScripts(const ClientFinishRequest& request)
     {
@@ -71,7 +103,7 @@ namespace w2b::pipeline
                 weaponTable[k] = v.get<std::string>();
         }
         std::vector<std::string> warnings;
-        const auto environment = FlameEnvironment(files::ReadText(compat / "_waw2bo2_environment.csc"), content);
+        const auto environment = BusEnvironment(FlameEnvironment(files::ReadText(compat / "_waw2bo2_environment.csc"), content), content, warnings);
         files::WriteText(projectRoot / "clientscripts/mp/waw/_waw2bo2_environment.csc", environment);
         // the client level script T6 runs: the map's own client main(), as in WaW
         std::string start = "    // the map ships no client script; T6's client still waits for its local client\n    waitforclient( 0 );\n";
