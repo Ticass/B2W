@@ -276,6 +276,7 @@ if(EXISTS "${OAT_THIRDPARTY}/catch2/CMakeLists.txt")
     target_link_libraries(w2b_tests PRIVATE w2b_shaders w2b_world w2b_launcher w2b_extract w2b_pipeline w2b_models w2b_visions Catch2::Catch2WithMain)
     add_executable(fake_unlinker tests/fake_unlinker.cpp)
     add_dependencies(w2b_tests fake_unlinker)
-    target_compile_definitions(w2b_tests PRIVATE FAKE_UNLINKER="$<TARGET_FILE:fake_unlinker>")
+    target_compile_definitions(w2b_tests PRIVATE FAKE_UNLINKER="$<TARGET_FILE:fake_unlinker>"
+        W2B_COMPAT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../src/waw2bo2/compat")
     add_test(NAME w2b_tests COMMAND w2b_tests)
 endif()

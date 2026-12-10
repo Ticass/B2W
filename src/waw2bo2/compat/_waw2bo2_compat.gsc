@@ -2663,6 +2663,51 @@ waw_engine_callbacks()
     level.callbackactorkilled = ::waw_actor_killed;
     precachemenu( "class" );
     level thread waw_engine_players();
+    // The map's own callback is level.waw_callbackplayerdamage (the port renames
+    // WaW's level.callbackPlayerDamage); T6's CodeCallback_PlayerDamage
+    // (BO2 _callbacksetup) dispatches to level.callbackplayerdamage.
+    level.callbackplayerdamage = ::waw_player_damage;
+}
+
+// T4's G_Damage (t4sp.exe sub_4F5D70) scales damage to a player before the
+// script callback sees it: radius damage (iDFlags & 1) by
+// player_radiusDamageMultiplier, MOD_MELEE by player_meleeDamageMultiplier,
+// anything else but MOD_FALLING by player_damageMultiplier; the result is
+// truncated and at least 1. WaW's _gameskill sets those dvars per difficulty
+// (melee 100/250), each registered at 1. An AI's melee is its weapon's
+// meleeDamage plus 0-4 (sub_54FF60, MOD_MELEE); a weaponless WaW zombie has
+// the default weapon (raw weapons/sp/defaultweapon: meleeDamage 150), so 60
+// a hit. T6 has none of these dvars and passed the raw hit: one hit downed.
+waw_player_damage( einflictor, eattacker, idamage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, timeoffset, boneindex )
+{
+    idamage = waw_player_damage_scaled( idamage, idflags, smeansofdeath );
+    // before the map installs its callbacks the damage still lands, as T4's
+    // CodeCallback_PlayerDamage falls back to _callbackglobal's
+    if ( !isdefined( level.waw_callbackplayerdamage ) )
+    {
+        self finishplayerdamage( einflictor, eattacker, idamage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, timeoffset, boneindex );
+        return;
+    }
+    self [[ level.waw_callbackplayerdamage ]]( einflictor, eattacker, idamage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, timeoffset, boneindex );
+}
+
+waw_player_damage_scaled( idamage, idflags, smeansofdeath )
+{
+    if ( smeansofdeath == "MOD_FALLING" )
+        return idamage;
+    dvar = "player_damageMultiplier";
+    if ( isdefined( idflags ) && ( idflags & 1 ) )
+        dvar = "player_radiusDamageMultiplier";
+    else if ( smeansofdeath == "MOD_MELEE" )
+        dvar = "player_meleeDamageMultiplier";
+    // T4 registers each at 1 (sub_4FF700); a map that never sets one keeps that
+    scale = 1;
+    if ( getdvar( dvar ) != "" )
+        scale = getdvarfloat( dvar );
+    idamage = int( idamage * scale );
+    if ( idamage <= 0 )
+        idamage = 1;
+    return idamage;
 }
 
 // ---- player engine state (engine glue, whole-map level script) ----

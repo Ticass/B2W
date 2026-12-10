@@ -10,6 +10,7 @@
 #include "pipeline/csvtable.h"
 #include "pipeline/geometry_materials.h"
 #include "pipeline/modzone.h"
+#include "gsc/port/api.h"
 #include "gsc/port/generators.h"
 #include "pipeline/animtree_check.h"
 #include "pipeline/client_stage.h"
@@ -223,6 +224,16 @@ TEST_CASE("an animation reference is told from modulo", "[pipeline]")
     const auto names = [](const std::string& text) { return w2b::gsc::port::AnimationNames(w2b::gsc::Tokenize(text)); };
     CHECK(names("if ( a == %b && c != %d ) e = f % g + h[1] % i;") == std::set<std::string>{"b", "d"});
     CHECK(names("return %a; x = ( %b ); y = 3 % c; z = \"s\" % d;") == std::set<std::string>{"a", "b"});
+}
+
+TEST_CASE("the map's player damage callback leaves T6's engine callback to compat", "[pipeline]")
+{
+    w2b::gsc::port::SetCompatDir(W2B_COMPAT_DIR);
+    auto tokens = w2b::gsc::Tokenize("f() { level.callbackPlayerDamage = ::g; self [[level.callbackPlayerDamage]]( a ); }");
+    CHECK(w2b::gsc::port::RenameLevelFields(tokens) == 2);
+    const auto text = w2b::gsc::Emit(tokens);
+    CHECK(text.find("level.waw_callbackplayerdamage = ::g") != std::string::npos);
+    CHECK(text.find("[[level.waw_callbackplayerdamage]]") != std::string::npos);
 }
 
 TEST_CASE("an animated model keeps several root bones", "[pipeline]")

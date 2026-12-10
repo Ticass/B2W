@@ -325,7 +325,7 @@ namespace w2b::gsc::port
                                      "chest_accessed", "chest_min_move_usage", "open_chest_location", "verify_chest", "random_pandora_box_start",
                                      "pulls_since_last_ray_gun", "pulls_since_last_tesla_gun", "player_drops_tesla_gun", "player_seen_tesla_gun",
                                      "overrideplayerdamage", "playerlaststand_func", "player_becomes_zombie", "laststandpistol", "global_damage_func",
-                                     "global_damage_func_ads"})
+                                     "global_damage_func_ads", "callbackplayerdamage"})
                 f[name] = std::string("waw_") + name;
             f["zone_manager_init_func"] = "waw_zone_manager_init_func";
             f["enemy_dog_locations"] = "waw_enemy_dog_locations";
