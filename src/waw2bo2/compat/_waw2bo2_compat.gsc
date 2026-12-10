@@ -2641,6 +2641,43 @@ waw_engine_callbacks()
 {
     level.callbackactordamage = ::waw_actor_damage;
     level.callbackactorkilled = ::waw_actor_killed;
+    precachemenu( "class" );
+    level thread waw_engine_players();
+}
+
+// ---- player engine state (engine glue, whole-map level script) ----
+
+// T6 is MP's engine: a client's team, sprint time and pause menu are script
+// state that BO2's join path sets on every player, and the whole-map port
+// runs WaW's _callbackglobal instead. T4 SP kept them in the engine.
+waw_engine_players()
+{
+    for ( ;; )
+    {
+        level waittill( "connected", player );
+        player waw_engine_player();
+    }
+}
+
+waw_engine_player()
+{
+    // T4 SP has no session team (t4sp.exe has no "sessionteam" field): its
+    // player is the allies side. BO2 joins each zombies player to allies
+    // (_zm_gametype::menuallieszombies).
+    self.sessionteam = "allies";
+    self.team = "allies";
+    // T4's player movement reads the player_sprintTime dvar (t4sp.exe has no
+    // setclientplayersprinttime); T6 sprints for the per-client time BO2 sets
+    // at connect (_globallogic_player::callback_playerconnect).
+    self setclientplayersprinttime( getdvarfloat( "player_sprintTime" ) );
+    // Escape opens the script main menu; waw_menu.lua shows WaW's pause menu
+    // inside LUI's "class" menu, the one BO2 sets on join.
+    self setclientscriptmainmenu( "class" );
+    // T6's zombies HUD starts hidden until script shows it (BO2 _zm::
+    // fade_out_intro_screen and zm_on_player_connect set hud_visible); T4 has
+    // no UI visibility flags (t4sp.exe has no setclientuivisibilityflag) and
+    // always drew its HUD.
+    self setclientuivisibilityflag( "hud_visible", 1 );
 }
 
 waw_actor_damage( einflictor, eattacker, idamage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, timeoffset, boneindex )
