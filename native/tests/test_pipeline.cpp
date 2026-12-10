@@ -259,6 +259,15 @@ TEST_CASE("the map's player damage callback leaves T6's engine callback to compa
     CHECK(text.find("[[level.waw_callbackplayerdamage]]") != std::string::npos);
 }
 
+TEST_CASE("the actor glue leaves the map's damage callbacks to WaW's own spawner", "[pipeline]")
+{
+    // _spawner threads _gameskill::auto_adjust_enemy_death_detection, which calls
+    // global_damage_func; a second listener in the glue scores each hit twice
+    const auto glue = w2b::gsc::port::zombiebehavior::ActorGlueSource({});
+    CHECK(glue.find("waw_global_damage_func") == std::string::npos);
+    CHECK(glue.find("waittill( \"damage\"") == std::string::npos);
+}
+
 TEST_CASE("an actor's WaW melee damage is undefined without the default weapon's data", "[pipeline]")
 {
     using w2b::gsc::port::zombiebehavior::ActorMeleeSource;

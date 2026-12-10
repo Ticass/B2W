@@ -1477,8 +1477,6 @@ waw2bo2_zombie_actor_glue()
     // sub_54FF60); compat's player damage callback applies it in place of
     // T6's ai_meleeDamage. A weaponless actor holds the default weapon.
     self.waw_melee_damage = maps\mp\waw\_waw2bo2_actor_melee::damage();
-    // T4's engine dispatches actor damage to the map's global callbacks.
-    self thread waw2bo2_actor_damage();
     self thread waw2bo2_actor_sound_cleanup();
     self thread waw2bo2_actor_kill_credit();
     self thread waw2bo2_zombie_animstate();
@@ -1493,8 +1491,6 @@ waw2bo2_dog_actor_glue()
     waw2bo2_disable_react();
     // WaW: dog_MeleeDamage 100 x player_meleeDamageMultiplier 0.4 (_zombiemode_dogs::init)
     self.meleedamage = 40;
-    // T4's actor damage event calls the map's own global callbacks.
-    self thread waw2bo2_actor_damage();
     self thread waw2bo2_actor_sound_cleanup();
     self thread waw2bo2_actor_kill_credit();
     self thread waw2bo2_dog_combat_signal();
@@ -1521,28 +1517,6 @@ waw2bo2_actor_kill_credit()
     if ( isdefined( self ) && isdefined( self.damagelocation ) && isdefined( self.damagemod ) &&
          self.damagemod != "MOD_MELEE" && ( self.damagelocation == "head" || self.damagelocation == "helmet" ) )
         attacker.headshots++;
-}
-
-waw2bo2_actor_damage()
-{
-    self endon( "death" );
-    for ( ;; )
-    {
-        self waittill( "damage", amount, attacker, direction, point, mod );
-        if ( !isdefined( amount ) || !isalive( self ) )
-            continue;
-        if ( !isdefined( attacker ) || !isplayer( attacker ) )
-            continue;
-        if ( isdefined( level.waw_actor_damage_filter ) &&
-             self [[ level.waw_actor_damage_filter ]]( mod, self.damagelocation, point, attacker, amount ) )
-            continue;
-        callback = level.waw_global_damage_func;
-        // aiming down sights (BO2 _zm_utility::isads: playerads() > 0.5)
-        if ( attacker playerads() > 0.5 && ( mod == "MOD_RIFLE_BULLET" || mod == "MOD_PISTOL_BULLET" ) )
-            callback = level.waw_global_damage_func_ads;
-        if ( isdefined( callback ) )
-            self [[ callback ]]( mod, self.damagelocation, point, attacker );
-    }
 }
 
 // T6 leaves one-shot entity voices playing after actor death. T4 stopped
