@@ -10,6 +10,7 @@
 #include "pipeline/csvtable.h"
 #include "pipeline/geometry_materials.h"
 #include "pipeline/modzone.h"
+#include "gsc/port/generators.h"
 #include "pipeline/animtree_check.h"
 #include "pipeline/rumbles.h"
 #include "gsc/port/rewrites.h"
@@ -722,4 +723,19 @@ TEST_CASE("staged scripts only name animations their animtree declares", "[pipel
           == std::vector<std::string>{"maps/mp/waw/banzai.gsc:5: animation 'int_attack_success' not defined in anim tree 'player'",
                                       "maps/mp/waw/banzai.gsc:12: animation 'zombie_run' not defined in anim tree 'zm_generic'",
                                       "maps/mp/waw/banzai.gsc:18: animation 'x': anim tree 'missing_tree' is in neither the map nor BO2"});
+}
+
+TEST_CASE("the whole-map level script hands T6's actor callbacks to compat before the map runs", "[pipeline]")
+{
+    // T6 applies an actor's damage only through CodeCallback_ActorDamage -> finishactordamage
+    // (t6zm sub_4A43F0); the gametype's main set BO2's callbacks before the level's main.
+    const auto source = w2b::gsc::port::LevelEntrySource("nazi_zombie_test");
+    const auto init = source.find("_waw2bo2_compat::init();");
+    const auto callbacks = source.find("_waw2bo2_compat::waw_engine_callbacks();");
+    const auto main = source.find("nazi_zombie_test::main();");
+    REQUIRE(init != std::string::npos);
+    REQUIRE(callbacks != std::string::npos);
+    REQUIRE(main != std::string::npos);
+    CHECK(init < callbacks);
+    CHECK(callbacks < main);
 }

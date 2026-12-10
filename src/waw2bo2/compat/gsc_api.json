@@ -225,6 +225,7 @@
                         "dog": {"aitype": "zombie_dog", "owned_tree": "waw2bo2_dog_actor",
                                 "add_states": {"zm_nuked_dog": ["zm_traverse_barrier"]}}},
     "actor_glue": {"maps\\_zombiemode_dogs::dog_init": "maps\\mp\\waw\\_waw2bo2_actor_glue::waw2bo2_dog_actor_glue", "maps\\_zombiemode_spawner::zombie_spawn_init": "maps\\mp\\waw\\_waw2bo2_actor_glue::waw2bo2_zombie_actor_glue"},
+    "engine_callbacks_glue": "compat waw_engine_callbacks (whole-map level script): T6 applies an actor's damage only through CodeCallback_ActorDamage -> finishactordamage (t6zm sub_4A43F0); T4 SP has no actor callback and applied it in the engine, so level.callbackactordamage only finishes the damage and level.callbackactorkilled runs nothing, instead of BO2's _globallogic_actor ones the gametype's main set.",
     "actor_damage_glue": "T6's damage notify supplies WaW's global_damage_func/global_damage_func_ads arguments; those pointers remain the map's waw_global_damage_func/waw_global_damage_func_ads. T6 entity voices survive actor death, so the actor glue stops them; the source death event plays its own death vocal.",
     "dog_rounds": {"source_driven": true,
                    "source_script": "maps\\_zombiemode_dogs", "source_init": "init", "guard": "dogs_enabled",

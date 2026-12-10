@@ -654,6 +654,8 @@ waw_tesla_network_choke()
             "main()",
             "{",
             std::string("    ") + COMPAT + "::init();",
+            // after the gametype's main set BO2's callbacks (t6zm sub_63E010 runs it first)
+            std::string("    ") + COMPAT + "::waw_engine_callbacks();",
         };
         lines.push_back("    maps\\mp\\waw\\_waw2bo2_animtrees::init();");
         lines.push_back("    " + PortedPath("maps\\" + mapName) + "::main();");

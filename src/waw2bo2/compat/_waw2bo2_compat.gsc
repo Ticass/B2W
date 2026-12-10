@@ -2626,6 +2626,33 @@ waw_finishplayerdamage( einflictor, eattacker, idamage, idflags, smeansofdeath, 
     self finishplayerdamage( einflictor, eattacker, idamage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, psoffsettime, 0 );
 }
 
+// ---- actor damage (engine glue, whole-map level script) ----
+
+// T4's engine damages an actor itself: t4sp.exe registers no actor callback
+// (its CodeCallback_ names, from 0x85E970: SaveRestored, StartGameType,
+// PlayerConnect/Disconnect/Damage/Killed/Revive/LastStand, LevelNotify,
+// DisconnectedDuringLoad), and WaW's zombies read their hits from the
+// "damage" notify. T6's engine applies nothing: t6zm.exe (Plutonium)
+// sub_4A43F0 only raises CodeCallback_ActorDamage (sub_53A280, handle
+// dword_23F9408), so a hit lands only when the callback calls
+// finishactordamage. The gametype's main sets BO2's _globallogic_actor
+// callbacks, which run BO2's game state the map's framework never starts.
+waw_engine_callbacks()
+{
+    level.callbackactordamage = ::waw_actor_damage;
+    level.callbackactorkilled = ::waw_actor_killed;
+}
+
+waw_actor_damage( einflictor, eattacker, idamage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, timeoffset, boneindex )
+{
+    self finishactordamage( einflictor, eattacker, idamage, idflags, smeansofdeath, sweapon, vpoint, vdir, shitloc, timeoffset, boneindex );
+}
+
+// T4 ran no script when an actor died: its death is the map's "death" notify.
+waw_actor_killed( einflictor, eattacker, idamage, smeansofdeath, sweapon, vdir, shitloc, timeoffset )
+{
+}
+
 // WaW SetOrigin on a player is a teleport its client never interpolates
 // (the teleporter's black room -> mainframe core); see waw_linkto.
 waw_setorigin( origin )
