@@ -1,5 +1,6 @@
 // The end of the bridge stage (see bridge_tail.h).
 #include "bridge_tail.h"
+#include "animtree_check.h"
 #include "finish.h"
 #include "mapents/map_entity.h"
 #include "bridge_sound.h"
@@ -588,6 +589,8 @@ namespace w2b::pipeline
             const auto api = gsc::port::T6Api::Load(extract::ResourceRoot() / "src/waw2bo2/compat/t6_script_api.json", stage / "t6api_cache.json");
             for (const auto& problem : gsc::port::LinkCheck(projectRoot, api))
                 errors.push_back("scripts: link: " + problem);
+            for (const auto& problem : CheckAnimationTrees(projectRoot, *bo2Root / "raw"))
+                errors.push_back("scripts: animtree: " + problem);
         }
         const auto& rawRoots = input.rawRoots;
         bool menuReady = false;

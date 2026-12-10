@@ -10,6 +10,7 @@
 #include "pipeline/csvtable.h"
 #include "pipeline/geometry_materials.h"
 #include "pipeline/modzone.h"
+#include "pipeline/animtree_check.h"
 #include "pipeline/rumbles.h"
 #include "gsc/port/rewrites.h"
 #include "gsc/port/staging.h"
@@ -686,4 +687,39 @@ TEST_CASE("Rumble notes T4 never played become plain notes in staged xanims", "[
     // a rumble note outside a readable note section is reported, not skipped
     w2b::files::WriteBytes(project / "xanim/broken", reload + "x");
     CHECK_THROWS_AS(IgnoreRumbleNotes(project), std::invalid_argument);
+}
+
+TEST_CASE("staged scripts only name animations their animtree declares", "[pipeline]")
+{
+    // T6 refuses the server script load on the first %animation its #using_animtree lacks
+    // ("animation 'x' not defined in anim tree 'player'"); the check lists every one at once.
+    namespace fs = std::filesystem;
+    struct Fixture
+    {
+        fs::path root = fs::temp_directory_path() / ("w2b-animtree-check-" + std::to_string(std::random_device{}()));
+        bool created = fs::create_directory(root);
+        ~Fixture()
+        {
+            if (created)
+            {
+                std::error_code error;
+                fs::remove_all(root, error);
+            }
+        }
+    } fixture;
+    const auto project = fixture.root / "project", bo2Raw = fixture.root / "raw";
+    fs::create_directories(project / "animtrees");
+    fs::create_directories(project / "maps/mp/waw");
+    fs::create_directories(bo2Raw / "animtrees");
+    w2b::files::WriteText(project / "animtrees/player.atr", "// header\nroot\n{\n\tint_attack_intro // note\n}\n");
+    w2b::files::WriteText(bo2Raw / "animtrees/zm_generic.atr", "zombie_walk\n");
+    w2b::files::WriteText(project / "maps/mp/waw/banzai.gsc",
+                     "#using_animtree( \"player\" );\nf()\n{\n\ta = %int_attack_intro;\n\tb = %int_attack_success;\n\tc = 7 % d;\n}\n"
+                     "#using_animtree( \"zm_generic\" );\ng()\n{\n\ta = %zombie_walk;\n\tb = %zombie_run;\n\tc = %root;\n}\n"
+                     "#using_animtree( \"missing_tree\" );\nh()\n{\n\ta = %x;\n}\n");
+    CHECK(w2b::pipeline::TreeNames("// a b\nbody\n{\n\tClip_A // c\n}\n") == std::set<std::string, std::less<>>{"root", "body", "clip_a"});
+    CHECK(w2b::pipeline::CheckAnimationTrees(project, bo2Raw)
+          == std::vector<std::string>{"maps/mp/waw/banzai.gsc:5: animation 'int_attack_success' not defined in anim tree 'player'",
+                                      "maps/mp/waw/banzai.gsc:12: animation 'zombie_run' not defined in anim tree 'zm_generic'",
+                                      "maps/mp/waw/banzai.gsc:18: animation 'x': anim tree 'missing_tree' is in neither the map nor BO2"});
 }

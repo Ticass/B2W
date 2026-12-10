@@ -33,8 +33,10 @@ namespace w2b::gsc::port
         bool wholeMap = false;
     };
 
+    // The animations (by WaW animtree) the scripts the port reaches play. wholeMap walks the scripts
+    // the whole-map port translates (PortMapOptions::wholeMap), so every tree they use is staged.
     std::map<std::string, std::set<std::string>> DiscoverAnimationDependencies(const Sources& sources, const T6Api& api, const std::string& mapName,
-                                                                               const std::set<std::string>& actorTypes = {});
+                                                                               const std::set<std::string>& actorTypes = {}, bool wholeMap = false);
     PortReport PortMap(const Sources& sources, const T6Api& api, const std::string& mapName, const std::filesystem::path& outRoot,
                        const PortMapOptions& options = {});
     int FixArity(const std::filesystem::path& outRoot, const T6Api& api, PortReport* report = nullptr);

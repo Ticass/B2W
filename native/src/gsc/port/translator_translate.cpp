@@ -501,6 +501,8 @@ namespace w2b::gsc::port
             if (!IsAnimationRef(tokens, i))
                 continue;
             const auto name = At(tokens, i + 1).Low();
+            if (name == ANIMTREE_ROOT)
+                continue;
             if (available.count(name))
                 At(tokens, i + 1).text = AnimationAssetName(name);
             else

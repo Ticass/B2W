@@ -33,6 +33,10 @@ namespace w2b::gsc::port
     int KeepBo2Deathanims(Tokens& tokens);
     // tokens[i] is the % of an animation reference (%name), not modulo
     bool IsAnimationRef(const Tokens& tokens, long long i);
+    // The node every animtree has without declaring it: no BO2 raw/animtrees/*.atr names it, yet
+    // stock scripts play it (animscripts\bigdog\bigdog_combat.gsc: %root under the bigdog tree).
+    // It is no xanim, so %root keeps its name in any tree.
+    inline constexpr const char* ANIMTREE_ROOT = "root";
     bool UsesAnimations(const Tokens& tokens, long long start, long long end);
     void TruncateArgs(Tokens& tokens, long long nameIndex, int keep);
     std::optional<int> Argc(const Tokens& tokens, long long nameIndex);

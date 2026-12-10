@@ -96,9 +96,52 @@ namespace w2b::gsc::port
         return copy;
     }
 
-    std::map<std::string, std::set<std::string>> DiscoverAnimationDependencies(const Sources& original, const T6Api& api, const std::string& mapName,
-                                                                               const std::set<std::string>& actorTypes)
+    namespace
     {
+        std::map<std::string, std::string> PrepareActorTypes(Sources& sources, const std::set<std::string>& actorTypes);
+
+        // the whole-map port's walk (PortWholeMapImpl): the map's main() and every script it reaches
+        std::map<std::string, std::set<std::string>> DiscoverWholeMapAnimations(const Sources& original, const T6Api& api, const std::string& mapName,
+                                                                                const std::set<std::string>& actorTypes)
+        {
+            auto sources = DeepCopy(original);
+            sources.wholeMap = true;
+            sources.BindZombieFramework("maps/" + mapName);
+            PrepareActorTypes(sources, actorTypes);
+            PortReport report;
+            Translator tr(sources, api, report);
+            tr.mapName = mapName;
+            tr.animationDiscovery = true;
+            tr.queue.push_back(Norm("maps/" + mapName));
+            for (const auto& name : actorTypes)
+                tr.Want("aitype\\" + name);
+            while (!tr.queue.empty() || !tr.coreQueue.empty())
+            {
+                if (!tr.coreQueue.empty())
+                {
+                    const auto [core, name] = tr.coreQueue.front();
+                    tr.coreQueue.erase(tr.coreQueue.begin());
+                    tr.TranslateExtracted(core, name);
+                    continue;
+                }
+                const auto path = tr.queue.front();
+                tr.queue.erase(tr.queue.begin());
+                if (!Done(tr, path))
+                    tr.done.emplace_back(path, tr.Translate(path));
+            }
+            std::map<std::string, std::set<std::string>> result;
+            for (const auto& [tree, names] : tr.animationRequirements)
+                if (!names.empty())
+                    result[tree] = names;
+            return result;
+        }
+    } // namespace
+
+    std::map<std::string, std::set<std::string>> DiscoverAnimationDependencies(const Sources& original, const T6Api& api, const std::string& mapName,
+                                                                               const std::set<std::string>& actorTypes, const bool wholeMap)
+    {
+        if (wholeMap)
+            return DiscoverWholeMapAnimations(original, api, mapName, actorTypes);
         auto sources = DeepCopy(original);
         sources.BindZombieFramework("maps/" + mapName);
         for (const auto& name : actorTypes)

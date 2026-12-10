@@ -325,7 +325,8 @@ namespace w2b::pipeline
         std::map<std::string, std::set<std::string>> coreTrees;
         std::vector<std::string> xanims;
         {
-            auto requirements = port::DiscoverAnimationDependencies(sources, api, mapName, actorTypes);
+            // whole-map: the trees of every script the port reaches (animscripts, _anim, the map's player tree)
+            auto requirements = port::DiscoverAnimationDependencies(sources, api, mapName, actorTypes, true);
             const auto [movementTree, movement] = port::zombiebehavior::MovementSetsOf(sources, definition, mapName);
             if (movementTree && !movement.empty())
             {
@@ -341,6 +342,8 @@ namespace w2b::pipeline
                 std::vector<std::string> found;
                 for (const auto& name : wanted)
                 {
+                    if (name == port::ANIMTREE_ROOT)
+                        continue;
                     const auto src = resolver.Find("xanim", name);
                     if (!src)
                     {
