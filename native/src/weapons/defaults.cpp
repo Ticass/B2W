@@ -62,14 +62,25 @@ namespace w2b::weapons
                 {"reason", "WaW ignores hit-location multipliers on projectiles/grenades; T6 applies them"}};
         }
 
+        // T4 has no melee slot (t4sp.exe has no meleeWeapon player field, no useAsMelee):
+        // every weapon melees with its own meleeAnim, meleeDamage and meleeTime. T6
+        // melees with the held weapon only when it melees itself (t6zm.exe sub_5B1670:
+        // bayonet or useAsMelee), else with ps->meleeWeapon (sub_94FAD0, sub_94B970),
+        // which only a weapon of inventoryType melee fills (sub_5C2B60); an empty slot
+        // has no meleeDamage, so melee never starts.
         void SetHeldMelee(Weapon& weapon, const InfoFields& source)
         {
+            if (source.Has("useAsMelee"))
+                return;
             const auto& animation = Field(source, "meleeAnim");
-            if (Field(source, "inventoryType") == "item" && !animation.empty() &&
-                animation != Field(source, "idleAnim") && animation != Field(source, "emptyIdleAnim") &&
-                NumericField(source, "meleeDamage") > 0 && !source.Has("useAsMelee"))
-                SetField(weapon, "useAsMelee", "inventoryType item + meleeAnim", "1",
-                         "T4 held item melee swings itself; T6 needs useAsMelee");
+            const bool ownMelee = !animation.empty() && animation != Field(source, "idleAnim") &&
+                                  animation != Field(source, "emptyIdleAnim") && NumericField(source, "meleeDamage") > 0;
+            if (ownMelee)
+                SetField(weapon, "useAsMelee", "meleeAnim + meleeDamage", "1",
+                         "T4 melees with the held weapon; T6 does only with useAsMelee");
+            else
+                weapon.translations["useAsMelee"] = {{"source", "no meleeAnim or meleeDamage"}, {"target", nullptr},
+                                                     {"reason", "no melee data of its own: T6 melees with it only through a melee-slot weapon"}};
         }
 
         void SetProjectileImpact(Weapon& weapon, const InfoFields& source)

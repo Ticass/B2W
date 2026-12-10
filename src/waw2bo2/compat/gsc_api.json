@@ -117,6 +117,9 @@
     "native_start_weapon": "maps\\mp\\zombies\\_zm_utility::give_start_weapon",
     "reason": "T6 spawns the player and calls give_start_weapon where WaW's _load spawn loop calls _loadout::give_loadout( true ): the hook runs the map's own give_loadout (its add_weapon list, grenade, action slots, switch weapon). Only a map without one gets the switch weapon by GiveWeapon alone (BO2's extra GiveStartAmmo, a second clip of reserve, never runs)."
   },
+  "weapon_glue": {
+    "useAsMelee": "T4 has no melee slot (t4sp.exe: no meleeWeapon player field, no useAsMelee); every weapon melees with its own meleeAnim, meleeDamage and meleeTime. T6 melees with the held weapon only when it melees itself (t6zm.exe sub_5B1670: bayonet or useAsMelee), else with ps->meleeWeapon (sub_94FAD0, sub_94B970), which only an inventoryType melee weapon fills (sub_5C2B60). weapons/defaults.cpp SetHeldMelee sets useAsMelee on every WaW weapon with its own meleeAnim and meleeDamage and reports the rest."
+  },
   "native_replacements": {
     "doc": "BO2 framework calls where WaW called the map's own function; gscport.native_replacements replacefuncs the map's in, before _zm::init. keep: BO2 calls that still run first, with the reason.",
     "maps\\_gameskill": [

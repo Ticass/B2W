@@ -201,6 +201,29 @@ TEST_CASE("weapon numbers read as WaW's atoi/atof", "[pipeline]")
     CHECK_FALSE(weapon.translations.contains("damage"));
 }
 
+TEST_CASE("a weapon with its own melee melees with itself", "[pipeline]")
+{
+    const auto melee = [](std::string inventory, std::string animation, std::string damage)
+    {
+        w2b::weapons::InfoFields source;
+        source.fields = {{"inventoryType", inventory}, {"idleAnim", "idle"}, {"meleeAnim", animation}, {"meleeDamage", damage}};
+        w2b::weapons::Weapon weapon;
+        w2b::weapons::ApplyWeaponDefaults(weapon, source, {});
+        return weapon;
+    };
+    for (const auto* inventory : {"primary", "item", "altmode"})
+    {
+        const auto weapon = melee(inventory, "knife_slash", "150");
+        REQUIRE(weapon.fields.Find("useAsMelee"));
+        CHECK(*weapon.fields.Find("useAsMelee") == "1");
+    }
+    for (const auto& weapon : {melee("primary", "", "150"), melee("primary", "idle", "150"), melee("primary", "knife_slash", "0")})
+    {
+        CHECK_FALSE(weapon.fields.Find("useAsMelee"));
+        CHECK(weapon.translations.contains("useAsMelee"));
+    }
+}
+
 TEST_CASE("vision values scan as WaW's sscanf", "[pipeline]")
 {
     using w2b::visions::ScanFloats;
