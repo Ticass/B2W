@@ -211,7 +211,134 @@ one map with its own framework) load and play through the checklist in the assig
   not ("Couldn't find animtree 'fxanim_props' on the server"). `WriteLevelEntry` always
   registers it in `_waw2bo2_animtrees.gsc`, as stock maps do in their server `_fx`.
 
-## Handoff (2026-12-09, branch `refactor/run-whole-map`, nothing committed yet)
+## Handoff (2026-12-10, branch `refactor/run-whole-map`)
+
+Test map: Cheese Cube Unlimited (`nazi_zombie_ccube_u`), installed as `zm_ccube_waw`.
+84/84 tests pass, lint clean. Commits on the branch since `b1be6e0` (oldest first):
+
+| Commit | Fix |
+|---|---|
+| `1d7ce3f`, `2684845`, `172296f` | Rename `rmbnt#` notetracks (T4 never played them; T6 drops the client on an unregistered rumble) |
+| `932f005` | Stage every animtree the whole-map scripts use; `%root`; build-time check of `%anim` refs |
+| `0ebdecd` | Actor damage: compat `level.callbackactordamage` only calls `finishactordamage` (T6 `sub_4A43F0` applies nothing itself) |
+| `7c3483f` | Join state T6 needs from script: team allies, sprint time, `class` script menu, `hud_visible` |
+| `eb4fe7c` | Keep WaW's `ui_gametype`/`g_gametype` writes away from T6's lobby |
+| `8bf7964` | `GetBusCount`/`GetBusName` from WaW's bus table (client) |
+| `c862322` | Player damage scaled as T4's `G_Damage` (`t4sp.exe sub_4F5D70`) before WaW's callback |
+| `f313b3a` | Zombie melee = actor weapon `meleeDamage` + `rand()%5` (`t4sp.exe sub_54FF60`, `defaultweapon` 150); sprint duration/cooldown |
+| `0578d11` | `useAsMelee` on every WaW weapon with its own melee (T6 `sub_5B1670`, `sub_94FAD0`, `sub_94B970`, `sub_5C2B60`) |
+| `711c6f8` | Drop the actor glue's damage dispatch: WaW's `_gameskill::auto_adjust_enemy_death_detection` already scores each hit |
+
+Confirmed in game by RedX2 (playtests 1-12): the map loads and rounds run; sound and music;
+HUD; pausing; zombies hit and path; 2 zombie hits down the player; sprint; melee; 10 points
+per non-lethal hit, kill points. Not fixed: Interact (F) — see below. CZ75 reload sounds are
+missing because the map never shipped them (nothing to fix).
+
+### Open: Interact (F) does nothing
+
+No hint appears and no use trigger ever fires: not the map's 69 `trigger_use` (wallbuys,
+debris, the kap40 chalk, `handle_pick_trig`) and not a BO2-style `trigger_radius_use` spawned
+by script. The use button itself reaches script (`usebuttonpressed()` is 1 on F).
+
+How T6 picks a use target (`t6zm.exe`, Plutonium IDB):
+
+- `sub_56CC30` (per-client frame) calls `sub_6F70E0` (Player_UpdateActivate), which clears
+  `ps+1172` (hint type) and sets `ps+1180` (target entity, 1023 = none), `ps+1176` (hint
+  string). The press goes `sub_590950` -> `sub_86C2D0` (needs `ps+1172 != 0`, `ps+1180 != 1023`,
+  and `sub_408AB0(0)`, the server VM running with no pending error), then `sub_86C660` ->
+  `sub_86C3E0` -> `sub_86C220`, which notifies `"trigger"`.
+- `sub_6F70E0` gates before looking: gentity health (+424) > 0; gentity +368 == 0 (turret in
+  use: `sub_6BA340`, `sub_86C2D0`); `pm_flags` (ps+12) `& 0xC` and `& 0x208000` clear;
+  `ps+256 & 0x10000000` and `& 0x10` clear; `ps+16 & 0x200000` clear (set by `sub_94B3D0`
+  when the weapon def's +1904 == 6; cleared by `sub_834590`); weaponstate (ps+464) not 22-27;
+  not (`ps+112` set or weaponstate 44-46) unless `sub_61D2A0` finds a downed player; `pm_type`
+  (ps+4) != 7 (set in `sub_56CC30` when client+22512 is set); `ps+16 & 0x1000000` clear (set
+  only by a player-link method, `sub_443FF0`); `ps+1200` (location selector) 0 or low nibble
+  0xF; `ps+252 & 0x4000` clear; client+22148 `& 0x1C` clear (4 = freezecontrols, 0x10 =
+  freeze-allow-look, 8 = disableusability; script methods at `0x827030`-`0x827243` only).
+- `sub_86C750` builds the candidate list: entities with contents (+280) `0x200000` in a box of
+  ±384 / ±96 around the eye (`sub_43B030`). `trigger_use_touch`, `trigger_radius`,
+  `trigger_box` (`word_24B72C4/CA/CC`, names from the scr_const init `sub_4EC530`) need the
+  player's box to touch them; `trigger_radius`/`trigger_box` also need cursorhint (+160) > 0.
+  The rest (incl. `trigger_use`, `word_24B72C2`) need the eye within the use radius dvar
+  (`dword_23386DC`) of the bounds centre and, for look-at triggers (+573), a dot of 0.76.
+  `trigger_radius`, `trigger_box`, `trigger_radius_use` (`word_24B72D0`) are dropped by
+  `sub_86C540` when their team byte (+371) differs from the player's team unless
+  `triggerignoreteam` (`0x84b7e3`, sets +574) was called. Then every non-touch candidate needs
+  a clear mask-17 trace from the eye to its centre (`sub_522200`).
+- Per candidate, `sub_6F70E0` case 0 (eType +216 == 0) drops it when: its invisible-to bit
+  for this client is set (+188); its team (+371) is set and differs from client+21748;
+  perk (+572) != 63 and the player lacks it; owner (+568) is another player; cursorhint (+160)
+  is 0. The BSP spawn `sub_837340` sets perk 63, owner 1023, cursorhint 3 (or the KVP).
+- WaW does the same: `t4sp.exe sub_561540` uses radius 72 for `trigger_use`, the same 0.76
+  look-at dot and the same mask-17 line-of-sight trace. So the rule is not an engine
+  difference.
+
+Ruled out with evidence:
+
+- Script-visible player state (playtest 11, `console_zm_session7.log`): on every F press
+  frozen, switching, throwing, reloading, meleeing, ladder, mantling, vehicle, remote and
+  linked are 0; stance stand, onground 1, sessionstate playing, health 100, team and
+  sessionteam allies, laststand undefined, no revivetrigger. No WaW or compat script calls
+  `disableusability`, `freezecontrols` or `beginlocationselection`.
+- The map's trigger data (`BSP/entities.json`, `submodels.json`): no cursorhint, team or
+  spawnflags KVPs; bounds are local to the origin and sane; the player is `istouching` them.
+- Line of sight (playtest 12, `console_zm_session8.log`): at the kap40 chalk
+  (`waw_weapon_upgrade`, ent 193) the eye was 25-29 units from the trigger with
+  `sighttracepassed` 1 and a `bullettrace` fraction 1 (nothing hit), touching 1. Still no hint.
+- Flawed test, corrected: the first test trigger (playtests 9-11) was a `trigger_radius_use`
+  without `triggerignoreteam`, which `sub_86C540` always drops; it proved nothing. Playtest
+  12's test trigger matched BO2 (`triggerignoreteam`, `setvisibletoall`, `HINT_NOICON`,
+  `sethintstring`) and still showed no "B2W use test: press F".
+
+So both a BO2-correct script trigger and the map's triggers with a clear line of sight fail:
+the gate is player/engine state that script cannot read. Remaining candidates (not readable
+from GSC): `pm_flags` 0x4/0x8/0x8000/0x200000, `ps+256` 0x10000000/0x10, `ps+16` 0x200000
+(weapon def +1904 == 6, e.g. a WaW weapon field translated to 6 — check the cz75's T6 fields),
+`ps+112`, weaponstate 44-46, `pm_type` 7 (client+22512), `ps+1200`, `ps+252` 0x4000, and the
+hint-drawing side (LUI). Next steps: read those fields at runtime (a debugger or a Plutonium
+plugin reading `ps` of client 0 each frame), or compare against a stock BO2 map with the same
+player join path; check which BO2 join step (`_zm` `onplayerconnect`/`spawnplayer`) clears
+any of them.
+
+The probe used for playtests 9-12 is kept out of the branch: `D:\B2W\probe_use_f.patch`
+(compat `waw_probe_*` threads: per-press state, test trigger, per-trigger traces). Apply with
+`git apply` to reproduce; never commit it.
+
+### Still open besides F
+
+- Melee range: both engines read `player_meleeRange/Width/Height` (`player_bayonetRange` for
+  bayonets); T6 also has `player_zombieMelee*` (BO2 uses them only in Turned). Which one T6
+  applies to this player is unproven.
+- Remaining stubs: the `UNSUPPORTED_GSC_API` list in the build log (`getdifficulty`,
+  `issaverecentlyloaded`, `iscoopepd`, `createthreatbiasgroup`, ~120 server stubs), the
+  `clientscripts/mp/_vehicle.csc`/`_dogs.csc` parse-tree misses, WaW `shock/*.shock` files.
+- The anim knob / flagged animation family item from the coordinator's list (details were
+  not recorded in this session's notes; check the earlier playtest logs).
+- Other maps after Cheese Cube: Nacht, Verruckt, Shi No Numa, Der Riese, Project X, one
+  framework map (ZCT/UGX).
+- Delete the injection path (`StageZoneMain`, `staging.cpp`, `StageBo2PerkSupport`,
+  `EnsureOwnedClientBootstrap`, `HookBo2Main`, `HookBo2Animtrees`, the non-whole
+  `PortMapImpl`, `DOG_ACTOR_GLUE`) and move their `gsc_api.json` reads to structs; then update
+  CLAUDE.md section 1 and `docs/CONVERT_THE_WHOLE_MAP.md`.
+- Docs: `docs/WAW_GAMEPLAY_SEMANTICS.md` line 22's zombie-hit claim predates `f313b3a`.
+
+### Iterating
+
+- Build: `native\build\waw2bo2n.exe build-map --settings-file <ccube settings>` (9-10 min),
+  then `native\build\waw2bo2n.exe package <build>\stage zm_ccube_waw --bo2 "<BO2 dir>" --work
+  <build>\mod_build` installs.
+- Launch (Plutonium): `& "$env:LOCALAPPDATA\Plutonium\bin\plutonium-bootstrapper-win32.exe"
+  t6zm "<BO2 dir>" -lan +set fs_game mods/zm_ccube_waw +set logfile 2 +set developer_script 1
+  +devmap zm_ccube_waw`.
+- Logs: Plutonium overwrites `%LOCALAPPDATA%\Plutonium\storage\t6\mods\zm_ccube_waw\console_zm.log`
+  on every launch. Run a small copier that watches it and saves each session as
+  `console_zm_sessionN.log` in a dated folder, so a playtest's log survives the next launch.
+- Probes go in compat (`src/waw2bo2/compat/_waw2bo2_compat.gsc`) as `waw_probe_*`; build one
+  value per `println` (in T6 a string concatenated with `undefined` becomes `undefined`), and
+  only call methods listed in `src/waw2bo2/compat/t6_script_api.json`.
+
+## Handoff (2026-12-09)
 
 State: the whole-map Cheese Cube build completes (`build-map` exit 0, all 76 test cases pass)
 and is installed as `zm_ccube_waw`. In-game probes so far:
