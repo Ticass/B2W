@@ -451,7 +451,7 @@ report( api, detail )
 // no such builtin, and its server-side setdvar is the equivalent.
 waw_setsaveddvar( dvar, value )
 {
-    setdvar( dvar, value );
+    waw_setdvar( dvar, value );
 }
 
 // WaW StalingradSpawn: the spawner's actor, created even in view; undefined
@@ -1269,7 +1269,20 @@ waw_getdvar( name )
 {
     if ( tolower( name ) == "mapname" && isdefined( level.waw2bo2_mapname ) )
         return level.waw2bo2_mapname;
+    if ( waw_t6_owned_dvar( name ) && isdefined( level.waw2bo2_dvars ) && isdefined( level.waw2bo2_dvars[tolower( name )] ) )
+        return level.waw2bo2_dvars[tolower( name )];
     return getdvar( name );
+}
+
+// Gametype dvars WaW's scripts set for their own readers (_zombiemode::main sets
+// ui_gametype "zom" for _challenges_coop) that T6's lobby and HUD read as the
+// session's gametype: with "zom" the lobby execs zm/gamesettings_zom.cfg and
+// PrivateGameLobby.lua indexes a gametype it does not have (LUI error on the
+// way back to the menu). WaW's value stays with WaW's scripts.
+waw_t6_owned_dvar( name )
+{
+    lname = tolower( name );
+    return lname == "ui_gametype" || lname == "g_gametype";
 }
 
 // WaW's _load::all_players_connected sets all_players_are_connected "for use by code": the
@@ -1278,6 +1291,13 @@ waw_getdvar( name )
 // setinitialplayersconnected() (BO2's _zm::onallplayersready calls it at the same point).
 waw_setdvar( name, value )
 {
+    if ( waw_t6_owned_dvar( name ) )
+    {
+        if ( !isdefined( level.waw2bo2_dvars ) )
+            level.waw2bo2_dvars = [];
+        level.waw2bo2_dvars[tolower( name )] = value;
+        return;
+    }
     setdvar( name, value );
     if ( tolower( name ) == "all_players_are_connected" && value + "" == "1" && !isdefined( level.waw2bo2_players_connected ) )
     {
