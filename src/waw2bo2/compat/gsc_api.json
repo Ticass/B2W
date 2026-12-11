@@ -13,6 +13,8 @@
     "source_script_functions: framework functions whose explicit script calls retain the authored WaW body, even when BO2 provides a same-named handler; native engine callbacks remain on BO2.",
     "compat_wrappers: WaW builtins routed through maps\\mp\\waw\\_waw2bo2_compat even though T6 has a builtin",
     "  of that name, because the semantics or the asset namespace differ.",
+    "compat_function_wrappers: compat_wrappers whose compat function wraps only the builtin's function form; a method call",
+    "  that T6 accepts keeps T6's method (WaW's player spawn( origin, angles ) is the engine's ClientSpawn, not an entity spawn).",
     "hud_cleanup_wrappers: resolved native HUD destructors -> guarded compatibility helpers; simple/dotted receivers become arguments so missing HUDs cannot prevent caller cleanup. Map-owned destructors remain source code.",
     "no_extract: core scripts whose functions are never extracted (framework setup/round logic BO2 owns).",
     "maps\\_loadout is deliberately NOT core: it is WaW's player appearance/loadout contract (viewmodel arms,",
@@ -375,6 +377,9 @@
     "maps\\mp\\gametypes_zm\\_hud_util::destroyelem": "waw_destroy_hud_elem",
     "maps\\mp\\zombies\\_zm_utility::destroy_hud": "waw_destroy_hud"
   },
+  "compat_function_wrappers": [
+    "spawn"
+  ],
   "compat_wrappers": [
     "setdvar",
     "getdvar",

@@ -16,6 +16,9 @@
 #include "pipeline/client_stage.h"
 #include "pipeline/rumbles.h"
 #include "gsc/port/rewrites.h"
+#include "gsc/port/sources.h"
+#include "gsc/port/t6api.h"
+#include "gsc/port/translator.h"
 #include "gsc/port/staging.h"
 #include "gsc/port/zombiebehavior.h"
 #include "gsc/tokens.h"
@@ -257,6 +260,22 @@ TEST_CASE("the map's player damage callback leaves T6's engine callback to compa
     const auto text = w2b::gsc::Emit(tokens);
     CHECK(text.find("level.waw_callbackplayerdamage = ::g") != std::string::npos);
     CHECK(text.find("[[level.waw_callbackplayerdamage]]") != std::string::npos);
+}
+
+TEST_CASE("a player's spawn method stays T6's ClientSpawn while an entity spawn goes through compat", "[pipeline]")
+{
+    // the compat wrapper spawns an entity; on a player it would skip ClientSpawn and the
+    // per-life state it sets (t6zm.exe 0x825D30 -> sub_61F2A0), so the use press never fired
+    w2b::gsc::port::SetCompatDir(W2B_COMPAT_DIR);
+    w2b::gsc::port::Sources sources({}, {}, std::nullopt, {});
+    w2b::gsc::port::T6Api api;
+    api.builtins["spawn"] = {2, 7};
+    api.methods["spawn"] = {2, 3};
+    w2b::gsc::port::PortReport report;
+    w2b::gsc::port::Translator translator(sources, api, report);
+    CHECK_FALSE(translator.ResolveBuiltin("spawn", 2, "test", {}, true).has_value());
+    CHECK(translator.ResolveBuiltin("spawn", 2, "test", {}, false) == "maps\\mp\\waw\\_waw2bo2_compat::waw_spawn");
+    CHECK(translator.ResolveBuiltin("spawn", 5, "test", {}, std::nullopt) == "maps\\mp\\waw\\_waw2bo2_compat::waw_spawn");
 }
 
 TEST_CASE("the actor glue leaves the map's damage callbacks to WaW's own spawner", "[pipeline]")

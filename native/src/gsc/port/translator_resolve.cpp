@@ -332,7 +332,12 @@ namespace w2b::gsc::port
             return std::string(COMPAT) + "::waw_anim_" + A["anim_builtins"][name].get<std::string>();
         }
         const auto c = CompatName(name);
-        if (c && (ApiListHas(A["compat_wrappers"], name) || !api.BuiltinAccepts(name, argc.value_or(0), method).value_or(false)))
+        // A player's spawn( origin, angles ) is ClientSpawn (t6zm.exe method 0x825D30 -> sub_61F2A0), which sets the
+        // per-life state, e.g. ps+1140 = 1023 at 0x61F504 that the use press checks in sub_86C3E0; the compat
+        // wrapper of the function form would spawn an entity instead and leave the player in its connect state.
+        const bool nativeMethod = method.value_or(false) && ApiListHas(A["compat_function_wrappers"], name) &&
+                                  api.BuiltinAccepts(name, argc.value_or(0), true).value_or(false);
+        if (c && !nativeMethod && (ApiListHas(A["compat_wrappers"], name) || !api.BuiltinAccepts(name, argc.value_or(0), method).value_or(false)))
         {
             report.rewrites["builtin " + name + " -> compat"] += 1;
             return c;
