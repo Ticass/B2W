@@ -35,6 +35,7 @@
 #include "models/material_identity.h"
 #include "models/surface_fixes.h"
 #include "modutil.h"
+#include "modzone.h"
 #include "physics/physics.h"
 #include "rumbles.h"
 #include "scripts_stage.h"
@@ -570,6 +571,21 @@ namespace w2b::pipeline
         if (const auto parts = SplitCoreScript(projectRoot); parts > 1)
             warnings.push_back("SCRIPT_CORE_SPLIT maps/mp/waw/_waw2bo2_core.gsc split into " + std::to_string(parts) +
                                " parts: T6 addresses a script's names with 16-bit offsets");
+        // rumbles.register: the level script's main() calls the generated registrations first
+        RumbleRegistration rumbleRegistration;
+        if (hasScripts)
+        {
+            if (bo2Root)
+                rumbleRegistration = NativeWeaponRumbles(projectRoot, *bo2Root / "raw", RetainedTemplateWeapons(projectRoot, *bo2Root));
+            files::WriteText(projectRoot / RUMBLE_SCRIPT, RumbleRegistrationSource(rumbleRegistration.Names()));
+            content["rumble_registration"] = rumbleRegistration.ToJson();
+            for (const auto& rumble : rumbleRegistration.rumbles)
+                warnings.push_back("BO2_WEAPON_RUMBLE_REGISTERED " + rumble.name + ": " + rumble.weapon + " " + rumble.source +
+                                   " (stock BO2 registered it in maps\\mp\\zombies\\_load::main, which the whole-map port does not run)");
+            if (rumbleRegistration.registered.size() > RUMBLE_SLOTS)
+                errors.push_back("RUMBLE_SLOTS_EXCEEDED " + std::to_string(rumbleRegistration.registered.size()) + " rumbles registered, T6 holds " +
+                                 std::to_string(RUMBLE_SLOTS) + ": " + mod::Join(std::vector<std::string>(rumbleRegistration.registered.begin(), rumbleRegistration.registered.end()), ", "));
+        }
         const auto scripts = gsc::port::MapScripts(projectRoot, project);
         if (hasScripts && bo2Root)
         {
@@ -711,7 +727,7 @@ namespace w2b::pipeline
         // rumbles.stage
         auto rumbleRoots = roots;
         rumbleRoots.insert(rumbleRoots.end(), rawRoots.begin(), rawRoots.end());
-        const auto rumbles = StageRumbles(projectRoot, rumbleRoots, bo2Root ? *bo2Root / "raw" : fs::path());
+        const auto rumbles = StageRumbles(projectRoot, rumbleRoots, bo2Root ? *bo2Root / "raw" : fs::path(), rumbleRegistration.Names());
         content["rumbles"] = rumbles.ToJson();
         for (const auto& name : rumbles.missing)
             errors.push_back("RUMBLE_DEPENDENCY_MISSING " + name);

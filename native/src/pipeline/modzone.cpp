@@ -191,75 +191,100 @@ namespace w2b::pipeline
         return Join(lines, "\n") + "\n";
     }
 
+    namespace
+    {
+        // the template weapons the map's scripts or the runtime need, with the alternate and
+        // left-hand weapons they bring
+        std::set<std::string> NeededTemplateWeapons(const fs::path& project, const fs::path& bo2)
+        {
+            std::set<std::string> needed = RUNTIME_WEAPONS;
+            for (const auto& [side, ext] : {std::pair<std::string, std::string>{"maps", ".gsc"}, {"clientscripts", ".csc"}})
+                for (const auto& source : files::RGlob(project / side, ext))
+                {
+                    const auto script = gsc::Parse(Read(source), Str(source));
+                    const auto refs = gsc::References(script.tokens);
+                    std::set<size_t> definitions;
+                    for (const auto& [_, fn] : script.functions)
+                        definitions.insert(fn.start);
+                    std::set<std::string> localRefs;
+                    for (const auto& ref : refs)
+                        if (!ref.qualifier && !definitions.count(ref.index))
+                            localRefs.insert(gsc::Lower(ref.name));
+                    std::vector<std::pair<size_t, size_t>> ignored;
+                    // hook_bo2_weapons replaces these template entry points; their
+                    // unused bodies still name every BO2 gun and are not dependencies
+                    if (Lower(Str(source.parent_path())) == Lower(Str(project / side / "mp")))
+                        for (const std::string name : {"include_weapons", "custom_add_weapons"})
+                            if (const auto* fn = script.Find(name))
+                                if (!localRefs.count(name) || (side == "clientscripts" && name == "include_weapons"))
+                                    ignored.emplace_back(fn->start, fn->bodyClose);
+                    for (size_t i = 0; i < script.tokens.size(); i++)
+                    {
+                        const auto& t = script.tokens[i];
+                        if (t.kind != gsc::Kind::String)
+                            continue;
+                        if (std::any_of(ignored.begin(), ignored.end(), [&](const auto& r) { return i >= r.first && i <= r.second; }))
+                            continue;
+                        needed.insert(StripChars(StripChars(t.text, "&#", true, false), "\"", true, true));
+                    }
+                }
+            // a retained stock weapon can bring an alternate or a left-hand weapon
+            std::vector<std::string> queue(needed.begin(), needed.end());
+            std::set<std::string> seen;
+            while (!queue.empty())
+            {
+                const auto name = queue.back();
+                queue.pop_back();
+                if (!seen.insert(name).second)
+                    continue;
+                std::optional<fs::path> source;
+                for (const auto& root : {project / "content_source", bo2 / "raw"})
+                {
+                    for (const std::string prefix : {"", "mp", "sp"})
+                    {
+                        const auto candidate = (prefix.empty() ? root / "weapons" : root / "weapons" / prefix) / files::FromUtf8(name);
+                        if (IsFile(candidate))
+                        {
+                            source = candidate;
+                            break;
+                        }
+                    }
+                    if (source)
+                        break;
+                }
+                if (!source)
+                    continue;
+                const auto fields = weapons::ReadInfo(*source);
+                for (const char* key : {"altWeapon", "DualWieldWeapon", "grenadeWeapon", "parentWeaponName"})
+                    if (const auto dependency = std::string(fields.Get(key)); !dependency.empty())
+                    {
+                        needed.insert(dependency);
+                        queue.push_back(dependency);
+                    }
+            }
+            return needed;
+        }
+    } // namespace
+
+    std::vector<std::string> RetainedTemplateWeapons(const fs::path& project, const fs::path& bo2)
+    {
+        std::vector<std::string> retained;
+        if (!IsFile(project / "content_source/weapons.runtime.json"))
+            return retained;
+        const auto needed = NeededTemplateWeapons(project, bo2);
+        std::vector<std::string> dropped;
+        const auto templateZone = bo2 / "mods" / files::FromUtf8(TEMPLATE_MAP) / files::FromUtf8(TEMPLATE_MAP + ".zone");
+        for (const auto& line : Lines(BuildModZone(templateZone, dropped)))
+            if (StartsWith(Strip(line), "weapon,") && needed.count(Basename(LastField(line))))
+                retained.push_back(Strip(LastField(line)));
+        return retained;
+    }
+
     std::string PruneTemplateWeapons(const std::string& zone, const fs::path& project, const fs::path& bo2, std::vector<std::string>& dropped)
     {
         if (!IsFile(project / "content_source/weapons.runtime.json"))
             return zone;
-        std::set<std::string> needed = RUNTIME_WEAPONS;
-        for (const auto& [side, ext] : {std::pair<std::string, std::string>{"maps", ".gsc"}, {"clientscripts", ".csc"}})
-            for (const auto& source : files::RGlob(project / side, ext))
-            {
-                const auto script = gsc::Parse(Read(source), Str(source));
-                const auto refs = gsc::References(script.tokens);
-                std::set<size_t> definitions;
-                for (const auto& [_, fn] : script.functions)
-                    definitions.insert(fn.start);
-                std::set<std::string> localRefs;
-                for (const auto& ref : refs)
-                    if (!ref.qualifier && !definitions.count(ref.index))
-                        localRefs.insert(gsc::Lower(ref.name));
-                std::vector<std::pair<size_t, size_t>> ignored;
-                // hook_bo2_weapons replaces these template entry points; their
-                // unused bodies still name every BO2 gun and are not dependencies
-                if (Lower(Str(source.parent_path())) == Lower(Str(project / side / "mp")))
-                    for (const std::string name : {"include_weapons", "custom_add_weapons"})
-                        if (const auto* fn = script.Find(name))
-                            if (!localRefs.count(name) || (side == "clientscripts" && name == "include_weapons"))
-                                ignored.emplace_back(fn->start, fn->bodyClose);
-                for (size_t i = 0; i < script.tokens.size(); i++)
-                {
-                    const auto& t = script.tokens[i];
-                    if (t.kind != gsc::Kind::String)
-                        continue;
-                    if (std::any_of(ignored.begin(), ignored.end(), [&](const auto& r) { return i >= r.first && i <= r.second; }))
-                        continue;
-                    needed.insert(StripChars(StripChars(t.text, "&#", true, false), "\"", true, true));
-                }
-            }
-        // a retained stock weapon can bring an alternate or a left-hand weapon
-        std::vector<std::string> queue(needed.begin(), needed.end());
-        std::set<std::string> seen;
-        while (!queue.empty())
-        {
-            const auto name = queue.back();
-            queue.pop_back();
-            if (!seen.insert(name).second)
-                continue;
-            std::optional<fs::path> source;
-            for (const auto& root : {project / "content_source", bo2 / "raw"})
-            {
-                for (const std::string prefix : {"", "mp", "sp"})
-                {
-                    const auto candidate = (prefix.empty() ? root / "weapons" : root / "weapons" / prefix) / files::FromUtf8(name);
-                    if (IsFile(candidate))
-                    {
-                        source = candidate;
-                        break;
-                    }
-                }
-                if (source)
-                    break;
-            }
-            if (!source)
-                continue;
-            const auto fields = weapons::ReadInfo(*source);
-            for (const char* key : {"altWeapon", "DualWieldWeapon", "grenadeWeapon", "parentWeaponName"})
-                if (const auto dependency = std::string(fields.Get(key)); !dependency.empty())
-                {
-                    needed.insert(dependency);
-                    queue.push_back(dependency);
-                }
-        }
+        const auto needed = NeededTemplateWeapons(project, bo2);
         std::vector<std::string> output, removed;
         for (const auto& line : Lines(zone))
             if (StartsWith(Strip(line), "weapon,") && !needed.count(Basename(LastField(line))))

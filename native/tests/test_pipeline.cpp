@@ -16,6 +16,9 @@
 #include "pipeline/client_stage.h"
 #include "pipeline/rumbles.h"
 #include "gsc/port/rewrites.h"
+#include "gsc/port/sources.h"
+#include "gsc/port/t6api.h"
+#include "gsc/port/translator.h"
 #include "gsc/port/staging.h"
 #include "gsc/port/zombiebehavior.h"
 #include "gsc/tokens.h"
@@ -257,6 +260,22 @@ TEST_CASE("the map's player damage callback leaves T6's engine callback to compa
     const auto text = w2b::gsc::Emit(tokens);
     CHECK(text.find("level.waw_callbackplayerdamage = ::g") != std::string::npos);
     CHECK(text.find("[[level.waw_callbackplayerdamage]]") != std::string::npos);
+}
+
+TEST_CASE("a player's spawn method stays T6's ClientSpawn while an entity spawn goes through compat", "[pipeline]")
+{
+    // the compat wrapper spawns an entity; on a player it would skip ClientSpawn and the
+    // per-life state it sets (t6zm.exe 0x825D30 -> sub_61F2A0), so the use press never fired
+    w2b::gsc::port::SetCompatDir(W2B_COMPAT_DIR);
+    w2b::gsc::port::Sources sources({}, {}, std::nullopt, {});
+    w2b::gsc::port::T6Api api;
+    api.builtins["spawn"] = {2, 7};
+    api.methods["spawn"] = {2, 3};
+    w2b::gsc::port::PortReport report;
+    w2b::gsc::port::Translator translator(sources, api, report);
+    CHECK_FALSE(translator.ResolveBuiltin("spawn", 2, "test", {}, true).has_value());
+    CHECK(translator.ResolveBuiltin("spawn", 2, "test", {}, false) == "maps\\mp\\waw\\_waw2bo2_compat::waw_spawn");
+    CHECK(translator.ResolveBuiltin("spawn", 5, "test", {}, std::nullopt) == "maps\\mp\\waw\\_waw2bo2_compat::waw_spawn");
 }
 
 TEST_CASE("the actor glue leaves the map's damage callbacks to WaW's own spawner", "[pipeline]")
@@ -749,6 +768,68 @@ TEST_CASE("Rumble notes T4 never played become plain notes in staged xanims", "[
     // a rumble note outside a readable note section is reported, not skipped
     w2b::files::WriteBytes(project / "xanim/broken", reload + "x");
     CHECK_THROWS_AS(IgnoreRumbleNotes(project), std::invalid_argument);
+}
+
+TEST_CASE("retained BO2 weapons register the rumbles their notes and explosions play", "[pipeline]")
+{
+    // T6 plays a rumble only by a precached name (t6zm.exe sub_7BA580 -> sub_5F41C0); weapon
+    // registration registers fireRumble, meleeImpactRumble and reloadRumble itself (0x548D1D..0x548D4D)
+    namespace fs = std::filesystem;
+    struct Fixture
+    {
+        fs::path root = fs::temp_directory_path() / ("w2b-rumble-registration-" + std::to_string(std::random_device{}()));
+        bool created = fs::create_directory(root);
+        ~Fixture()
+        {
+            if (created)
+            {
+                std::error_code error;
+                fs::remove_all(root, error);
+            }
+        }
+    } fixture;
+    REQUIRE(fixture.created);
+    const auto project = fixture.root / "project";
+    const auto raw = fixture.root / "raw";
+    // a BO2 raw v19 xanim: the notes are NUL-terminated names wherever the section starts
+    const auto xanim = [](const std::vector<std::string>& notes)
+    {
+        std::string raw("\x13\x00\x05\x00", 4);
+        for (const auto& name : notes)
+            raw += name + std::string("\0\x01\0", 3);
+        return raw;
+    };
+    w2b::files::WriteBytes(raw / "xanim/viewmodel_throw", xanim({"rmbnt#reload_small", "end"}));
+    w2b::files::WriteBytes(raw / "xanim/viewmodel_pullpin", xanim({"rmbnt#reload_small"}));
+    w2b::files::WriteBytes(raw / "xanim/viewmodel_idle", xanim({"end"}));
+    w2b::files::WriteText(raw / "weapons/mp/frag_zm",
+                          "WEAPONFILE\\idleAnim\\viewmodel_idle\\fireAnim\\viewmodel_throw\\holdFireAnim\\viewmodel_pullpin\\explosionRumble\\grenade_rumble\\fireRumble\\");
+    w2b::files::WriteText(raw / "weapons/mp/pistol_zm", "WEAPONFILE\\idleAnim\\viewmodel_idle\\fireRumble\\pistol_fire\\meleeImpactRumble\\defaultweapon_melee");
+    // the map's own registrations and converted weapons share the slots
+    w2b::files::WriteText(project / "maps/mp/waw/_load.gsc", "main()\n{\n    precacherumble( \"damage_heavy\" );\n}\n");
+    w2b::files::WriteText(project / "content_source/weapons.runtime.json", "{\"weapons\": [\"waw_gun\"]}");
+    w2b::files::WriteText(project / "content_source/weapons/waw_gun", "WEAPONFILE\\fireRumble\\smg_fire\\reloadRumble\\reload_large");
+
+    const auto registration = NativeWeaponRumbles(project, raw, {"mp/frag_zm", "mp/pistol_zm"});
+
+    CHECK(registration.Names() == std::set<std::string>{"grenade_rumble", "reload_small"});
+    REQUIRE(registration.rumbles.size() == 3);
+    CHECK(registration.rumbles[0].weapon == "mp/frag_zm");
+    CHECK(registration.rumbles[0].source == "explosionRumble");
+    CHECK(registration.rumbles[1].source == "xanim viewmodel_pullpin");
+    CHECK(registration.rumbles[2].source == "xanim viewmodel_throw");
+    CHECK(registration.registered == std::set<std::string>{"damage_heavy", "defaultweapon_melee", "grenade_rumble", "pistol_fire", "reload_large",
+                                                           "reload_small", "smg_fire"});
+    const auto source = RumbleRegistrationSource(registration.Names());
+    CHECK(source.find("    precacherumble( \"grenade_rumble\" );\n    precacherumble( \"reload_small\" );\n") != std::string::npos);
+    // the level script registers them before anything else can wait
+    const auto entry = w2b::gsc::port::LevelEntrySource("nazi_zombie_test");
+    CHECK(entry.find("_waw2bo2_rumbles::init();") < entry.find("_waw2bo2_compat::init();"));
+
+    // the zone may name another weapons folder than the definition's
+    CHECK(NativeWeaponRumbles(project, raw, {"sp/frag_zm"}).Names() == std::set<std::string>{"grenade_rumble", "reload_small"});
+    // a retained weapon without its raw definition is reported, not skipped
+    CHECK_THROWS(NativeWeaponRumbles(project, raw, {"mp/missing_zm"}));
 }
 
 TEST_CASE("staged scripts only name animations their animtree declares", "[pipeline]")
