@@ -653,6 +653,9 @@ waw_tesla_network_choke()
             "",
             "main()",
             "{",
+            // precacheRumble only works before the level script's first wait (t6zm.exe 0x84EFA0);
+            // pipeline::RumbleRegistrationSource generates it
+            "    maps\\mp\\waw\\_waw2bo2_rumbles::init();",
             std::string("    ") + COMPAT + "::init();",
             // after the gametype's main set BO2's callbacks (t6zm sub_63E010 runs it first)
             std::string("    ") + COMPAT + "::waw_engine_callbacks();",

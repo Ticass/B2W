@@ -17,6 +17,8 @@ namespace w2b::pipeline
 
     std::string BuildModZone(const fs::path& templateZone, std::vector<std::string>& dropped);
     std::string OpenModIpakFirst(const std::string& zoneText, const std::vector<std::string>& extraLines);
+    // the template zone's weapon definitions (e.g. mp/frag_grenade_zm) PruneTemplateWeapons keeps
+    std::vector<std::string> RetainedTemplateWeapons(const fs::path& project, const fs::path& bo2);
     std::string PruneTemplateWeapons(const std::string& zone, const fs::path& project, const fs::path& bo2, std::vector<std::string>& dropped);
     std::set<std::string> UnavailableWeapons(const std::vector<std::string>& unavailable);
     std::set<std::string> LoadedWeapons(const fs::path& work);

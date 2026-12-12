@@ -8,6 +8,7 @@
 #include "sound/bank.h"
 #include "weapons/stage.h"
 
+#include <array>
 #include <cstring>
 #include <map>
 #include <set>
@@ -157,6 +158,151 @@ namespace w2b::pipeline
         }
     }
 
+    namespace
+    {
+        // T6 weapon registration (t6zm.exe 0x548D1D, 0x548D35, 0x548D4D) passes these three WeaponDef
+        // strings (+0x900, +0x908, +0x904; OAT's T6 WeaponDef order) to the rumble registrar sub_581C90
+        // itself. explosionRumble is not among them.
+        constexpr std::array<std::string_view, 3> SELF_REGISTERED_FIELDS{"fireRumble", "meleeImpactRumble", "reloadRumble"};
+        constexpr std::string_view EXPLOSION_FIELD = "explosionRumble";
+
+        // the note names after rmbnt# in an animation; a note name is a NUL-terminated string
+        std::set<std::string> AnimationRumbleNotes(const fs::path& path)
+        {
+            std::string raw;
+            if (!files::ReadBytes(path, raw))
+                throw std::runtime_error("cannot read " + files::Utf8(path));
+            std::set<std::string> names;
+            for (auto at = raw.find(RUMBLE_NOTE); at != std::string::npos; at = raw.find(RUMBLE_NOTE, at + 1))
+            {
+                const auto start = at + RUMBLE_NOTE.size();
+                const auto end = raw.find('\0', start);
+                if (end == std::string::npos || end == start)
+                    throw std::invalid_argument("unterminated rumble note in " + files::Utf8(fs::path(path).make_preferred()));
+                names.insert(raw.substr(start, end - start));
+            }
+            return names;
+        }
+
+        void AddSelfRegistered(const weapons::InfoFields& fields, std::set<std::string>& registered)
+        {
+            for (const auto key : SELF_REGISTERED_FIELDS)
+                if (const auto& name = weapons::Field(fields, key); !name.empty())
+                    registered.insert(name);
+        }
+
+        // the zone's path, else the same name in another weapons folder: zm_test.zone lists
+        // mp/zombie_bowie_flourish, whose definition the mod tools keep under raw/weapons/sp
+        fs::path WeaponDefinition(const fs::path& raw, const std::string& weapon)
+        {
+            const auto listed = raw / "weapons" / files::FromUtf8(weapon);
+            if (fs::is_regular_file(listed))
+                return listed;
+            for (const auto* folder : {"", "mp", "sp"})
+                if (const auto candidate = raw / "weapons" / folder / listed.filename(); fs::is_regular_file(candidate))
+                    return candidate;
+            return {};
+        }
+
+        void AddNativeWeapon(const fs::path& raw, const std::string& weapon, RumbleRegistration& result)
+        {
+            const auto definition = WeaponDefinition(raw, weapon);
+            if (definition.empty())
+                throw std::invalid_argument("retained BO2 weapon has no raw definition: " + files::Utf8((raw / "weapons" / files::FromUtf8(weapon)).make_preferred()));
+            const auto fields = weapons::ReadInfo(definition);
+            AddSelfRegistered(fields, result.registered);
+            if (const auto& name = weapons::Field(fields, EXPLOSION_FIELD); !name.empty())
+                result.rumbles.push_back({name, weapon, std::string(EXPLOSION_FIELD)});
+            Names animations;
+            for (const auto& [key, value] : fields)
+                if (!value.empty() && gsc::Lower(key).find("anim") != std::string::npos)
+                    animations.insert(value);
+            for (const auto& animation : animations)
+            {
+                const auto path = raw / "xanim" / files::FromUtf8(animation);
+                if (!fs::is_regular_file(path))
+                    continue;
+                for (const auto& name : AnimationRumbleNotes(path))
+                    result.rumbles.push_back({name, weapon, "xanim " + animation});
+            }
+        }
+
+        void AddConvertedWeapons(const fs::path& content, std::set<std::string>& registered)
+        {
+            const auto runtime = content / "weapons.runtime.json";
+            if (!fs::exists(runtime))
+                return;
+            const auto info = weapons::ReadAssetJson(runtime);
+            for (const auto& name : info.at("weapons"))
+            {
+                const auto source = content / "weapons" / files::FromUtf8(name.get_ref<const std::string&>());
+                if (fs::is_regular_file(source))
+                    AddSelfRegistered(weapons::ReadInfo(source), registered);
+            }
+        }
+
+        void AddScriptPrecaches(const fs::path& scripts, std::set<std::string>& registered)
+        {
+            for (const auto& path : files::RGlob(scripts, ".gsc"))
+            {
+                const auto tokens = gsc::Tokenize(files::ReadText(path));
+                for (std::size_t i = 0; i + 2 < tokens.size(); ++i)
+                    if (tokens[i].Low() == "precacherumble" && tokens[i + 1].text == "(" && tokens[i + 2].kind == gsc::Kind::String)
+                        registered.insert(tokens[i + 2].text.substr(1, tokens[i + 2].text.size() - 2));
+            }
+        }
+    }
+
+    std::set<std::string> RumbleRegistration::Names() const
+    {
+        std::set<std::string> names;
+        for (const auto& rumble : rumbles)
+            names.insert(rumble.name);
+        return names;
+    }
+
+    util::Json RumbleRegistration::ToJson() const
+    {
+        util::Json list = util::Json::array();
+        for (const auto& r : rumbles)
+            list.push_back({{"name", r.name}, {"weapon", r.weapon}, {"source", r.source}});
+        return {{"precached", list}, {"registered", registered}, {"slots", RUMBLE_SLOTS}};
+    }
+
+    RumbleRegistration NativeWeaponRumbles(const fs::path& project, const fs::path& raw, const std::vector<std::string>& weaponDefs)
+    try
+    {
+        RumbleRegistration result;
+        for (const auto& weapon : weaponDefs)
+            AddNativeWeapon(raw, weapon, result);
+        AddConvertedWeapons(project / "content_source", result.registered);
+        AddScriptPrecaches(project / "maps/mp/waw", result.registered);
+        for (const auto& rumble : result.rumbles)
+            result.registered.insert(rumble.name);
+        return result;
+    }
+    catch (const std::invalid_argument& error)
+    {
+        throw StepError("ValueError", error.what());
+    }
+    catch (const weapons::WeaponError& error)
+    {
+        throw StepError("ValueError", error.what());
+    }
+
+    std::string RumbleRegistrationSource(const std::set<std::string>& names)
+    {
+        // T6 plays a rumble only by a name precacheRumble (t6zm.exe 0x84EFA0 -> sub_581C90) put in its
+        // table: the player rumble sub_7BA580 looks it up with sub_5F41C0 and drops the client on a miss
+        // (0x7BA5D4). Stock BO2 registers its weapons' rumbles in maps\mp\zombies\_load::main, which the
+        // whole-map port does not run (the map's own _load runs), so the level registers them here, before
+        // any wait as precacheRumble requires.
+        std::string text = "// waw2bo2: rumbles the retained BO2 weapons play by name, registered before any wait (generated).\n\ninit()\n{\n";
+        for (const auto& name : names)
+            text += "    precacherumble( \"" + name + "\" );\n";
+        return text + "}\n";
+    }
+
     std::vector<IgnoredRumbleNote> IgnoreRumbleNotes(const fs::path& project)
     {
         std::vector<IgnoredRumbleNote> ignored;
@@ -184,12 +330,14 @@ namespace w2b::pipeline
         return {{"files", files}, {"missing", missing}, {"native_profiles", nativeProfiles}, {"ignored_notes", notes}};
     }
 
-    RumbleStage StageRumbles(const fs::path& project, const std::vector<fs::path>& roots, const fs::path& nativeRaw)
+    RumbleStage StageRumbles(const fs::path& project, const std::vector<fs::path>& roots, const fs::path& nativeRaw,
+                             const std::set<std::string>& registeredNative)
     try
     {
         Names profiles, native, missing;
         AddWeaponProfiles(project / "content_source", profiles);
         AddScriptProfiles(project / "maps/mp/waw", profiles);
+        profiles.insert(registeredNative.begin(), registeredNative.end());
         Paths discovered;
         for (const auto& name : profiles)
         {
