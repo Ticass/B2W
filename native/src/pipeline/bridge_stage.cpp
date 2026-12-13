@@ -250,6 +250,7 @@ namespace w2b::pipeline
             void PortScripts();
             void StageEffects(const std::vector<std::string>& names);
             void WriteEffectTable(const std::vector<std::string>& names);
+            std::vector<std::string> EffectsLoadedByVariable(const std::vector<std::string>& loaded) const;
             void AddAnimationZones();
             void StageMapModels();
             void StageDynents();
@@ -521,6 +522,22 @@ namespace w2b::pipeline
             effects_.sounds = {result.sounds.begin(), result.sounds.end()};
             effects_.extraRoots = std::move(result.extraRoots);
             effects_.techsets = {result.techsets.begin(), result.techsets.end()};
+        }
+
+        // of the script literals that may name an effect, those a WaW zone defines as one
+        std::vector<std::string> BridgeStage::EffectsLoadedByVariable(const std::vector<std::string>& loaded) const
+        {
+            const auto defined = [&](const std::string& name)
+            {
+                const auto file = fs::path("fx") / files::FromUtf8(name + ".w2bfx.json");
+                return std::any_of(roots_.begin(), roots_.end(), [&](const fs::path& root) { return mod::IsFile(root / file); }) ||
+                       (stock_ && !stock_->ZonesDefining("fx", name).empty());
+            };
+            std::vector<std::string> out;
+            for (const auto& name : Difference(NameSet(report_.Script("fx_named")), Names(loaded.begin(), loaded.end())))
+                if (defined(name))
+                    out.push_back(name);
+            return out;
         }
 
         // stage_fx: the script table of the effects the scripts load; the
@@ -890,6 +907,10 @@ namespace w2b::pipeline
             std::vector<std::string> fxNames;
             for (const auto& name : report_.Script("fx"))
                 fxNames.push_back(name.get<std::string>());
+            const auto byVariable = EffectsLoadedByVariable(fxNames);
+            if (!byVariable.empty())
+                report_.Warn("FX_BY_VARIABLE " + mod::Join(byVariable, ", ") + ": named in the scripts, loaded through a variable; converted with the map's effects");
+            fxNames.insert(fxNames.end(), byVariable.begin(), byVariable.end());
             // the dynents' destroy effects convert with the map's own
             Names destroyFx;
             for (const auto& entry : mapDynents_)

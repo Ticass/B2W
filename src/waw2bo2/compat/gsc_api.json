@@ -381,6 +381,7 @@
     "spawn"
   ],
   "compat_wrappers": [
+    "setgoalpos",
     "setdvar",
     "getdvar",
     "animscripted",

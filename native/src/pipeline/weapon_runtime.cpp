@@ -32,7 +32,6 @@ namespace w2b::pipeline
         const std::vector<std::pair<std::string, std::string>> PREFIXES{
             {"xmodel", "waw_xmodel/"}, {"material", "waw_material/"}, {"xanim", "waw_xanim/"}, {"accuracy", "waw_accuracy/"}};
         const std::set<std::string> ENGINE_WEAPONS{"none"};
-        const std::set<std::string> BO2_PRIMARY_FRAGS{"fraggrenade", "stielhandgranate"};
         const std::set<std::string> POINTER_STRING_FIELDS{"CSPFT_STRING", "WFT_ANIM_NAME"};
         const std::string WAW_WEAPON_PREFIX = "waw_";
 
@@ -441,7 +440,7 @@ namespace w2b::pipeline
                 reserved.insert(Lower(n));
         Bo2Equivalents equivalents(bo2, loaded);
 
-        Json excluded = Json::object(), notes = Json::array(), table = Json::object(), replacements = Json::object();
+        Json excluded = Json::object(), notes = Json::array(), table = Json::object();
         std::vector<std::pair<std::string, weapons::InfoFields>> fieldsByWeapon;
         const auto fieldsOf = [&](const std::string& name) -> weapons::InfoFields* {
             for (auto& [n, f] : fieldsByWeapon)
@@ -463,13 +462,6 @@ namespace w2b::pipeline
                 notes.push_back("WEAPON_RENAMED " + name + " -> " + table[name].get<std::string>() +
                                 ": BO2 has a weapon of that name; scripts reach it through level.waw2bo2_weapons");
             auto fields = weapons::ReadInfo(project / "weapons" / files::FromUtf8(name));
-            if (BO2_PRIMARY_FRAGS.count(Lower(name)) && Field(fields, "weaponType") == "grenade" && Field(fields, "offhandClass") == "Frag Grenade" &&
-                Field(fields, "offhandSlot") == "Lethal grenade")
-            {
-                table[name] = replacements[name] = "frag_grenade_zm";
-                notes.push_back("BO2_PRIMARY_FRAG " + name + " -> frag_grenade_zm: ordinary lethal replacement; special grenades retain their source weapons");
-                continue;
-            }
             Json reasons = Json::array();
             if (reserved.count(Lower(table[name].get<std::string>())))
                 reasons.push_back("BO2 already has weapons named " + name + " and " + table[name].get<std::string>());
@@ -577,7 +569,7 @@ namespace w2b::pipeline
             for (const auto& [name, fields] : fieldsByWeapon)
             {
                 const auto alt = Field(fields, "altWeapon");
-                const bool carried = !alt.empty() && (ENGINE_WEAPONS.count(Lower(alt)) || replacements.contains(alt) || (fieldsOf(alt) && !excluded.contains(alt)));
+                const bool carried = !alt.empty() && (ENGINE_WEAPONS.count(Lower(alt)) || (fieldsOf(alt) && !excluded.contains(alt)));
                 if (!excluded.contains(name) && !alt.empty() && !carried)
                 {
                     excluded[name] = Json::array({"alternate weapon " + alt + " is not carried"});
@@ -695,20 +687,14 @@ namespace w2b::pipeline
             lines.push_back("fx,," + n);
         for (const auto& n : runtime)
             lines.push_back("weapon," + table[n].get<std::string>());
-        std::set<std::string> replaced;
-        for (const auto& [_, v] : replacements.items())
-            replaced.insert(v.get<std::string>());
-        for (const auto& n : replaced)
-            lines.push_back("weapon," + n);
         // every WaW weapon: its BO2 name, or "" when mod.ff does not carry it
         Json finalTable = Json::object();
         for (const auto& [w, b] : table.items())
-            finalTable[w] = std::find(runtime.begin(), runtime.end(), w) != runtime.end() || replacements.contains(w) || ENGINE_WEAPONS.count(Lower(w)) ? b : Json("");
+            finalTable[w] = std::find(runtime.begin(), runtime.end(), w) != runtime.end() || ENGINE_WEAPONS.count(Lower(w)) ? b : Json("");
         Json result{{"status", "runtime_zone_lines_not_native_validated"},
                     {"ipak", images.empty() ? Json() : Json(ipak)},
                     {"weapons", runtime},
                     {"table", finalTable},
-                    {"replacements", replacements},
                     {"excluded", excluded},
                     {"notes", notes},
                     {"zone_lines", lines},

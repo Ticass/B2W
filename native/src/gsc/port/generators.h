@@ -20,6 +20,16 @@ namespace w2b::gsc::port
     inline constexpr const char* WEAPONS = "maps\\mp\\waw\\_waw2bo2_weapons";
     inline constexpr const char* PERK_OVERRIDE_HEADER = "// waw2bo2: WaW owns perk gameplay; BO2 runtime support only.\n";
     inline constexpr const char* PRE_ANCHOR = "    maps\\mp\\zombies\\_zm::init();";
+    // The effects a script names: loaded by a literal, loadfx( "x" ), and every other literal shaped like an asset
+    // path. WaW's scripts also load through a variable (_zombiemode_powerups::add_zombie_powerup( ..., fx ),
+    // _destructible::set_pre_explosion( def, fx )), where only the caller's literal holds the name.
+    struct ScriptEffects
+    {
+        std::set<std::string> loaded, named;
+    };
+
+    ScriptEffects EffectNames(std::string_view source);
+
     inline constexpr const char* BO2_FRAMEWORK_WEAPONS[] = {"knife_zm", "frag_grenade_zm", "m1911_zm", "m1911_upgraded_zm"};
     inline constexpr const char* BO2_PERK_OVERRIDES[] = {"maps/mp/zombies/_zm_perks.gsc", "clientscripts/mp/zombies/_zm_perks.csc"};
 
@@ -52,6 +62,8 @@ namespace w2b::gsc::port
     // The level script T6 runs (maps/mp/<project>::main, t6zm.exe sub_43D2E0): compat, the
     // animtrees script models play, then the map's own main().
     std::string LevelEntrySource(const std::string& mapName);
+    // its client side, which the client level script calls before anything registers a tree
+    inline constexpr const char* CLIENT_ANIMTREES = "clientscripts/mp/waw/_waw2bo2_animtrees.csc";
     void WriteLevelEntry(const std::filesystem::path& mainGsc, const std::filesystem::path& outRoot, const std::string& mapName,
                          const std::vector<std::string>& animtrees);
     // the empty <project>_amb/_fx level scripts the map linker puts in every map zone

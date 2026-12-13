@@ -79,6 +79,21 @@ namespace w2b::mapents
             return entity;
         }
 
+        // T6 sends a client 512 entities per snapshot (CL_GetSnapshot drops the rest, measured with grenades that
+        // never arrived) and spawns 912 of the map's. What is left above this holds players, zombies, power-ups and
+        // the entities scripts spawn.
+        constexpr std::size_t MapEntityRoom = 384;
+
+        // whether the map's entities fit with every window board as WaW's own script_brushmodel
+        bool HoldsBoards(const MapEntities& entities)
+        {
+            const auto spawned = std::ranges::count_if(entities, [](const MapEntity& entity) {
+                const auto type = Field(entity, "classname");
+                return type != "worldspawn" && type != "script_struct" && type != "light" && !type.starts_with("node_");
+            });
+            return static_cast<std::size_t>(spawned) <= MapEntityRoom;
+        }
+
         class Converter
         {
         public:
@@ -88,6 +103,7 @@ namespace w2b::mapents
             Converted Run(MapEntities& entities, std::string_view project, const Names& zones)
             {
                 CollectTargets(entities, zones);
+                keepsBoards_ = HoldsBoards(entities);
                 output_.push_back(Worldspawn(entities, project));
                 MapEntities starts, fallback;
                 for (auto& entity : entities)
@@ -153,6 +169,11 @@ namespace w2b::mapents
                     }
                     if (const auto group = barriers_.find(target); group != barriers_.end() && !group->second)
                     {
+                        if (keepsBoards_)
+                        {
+                            Increment(renamed_, "WaW window boards kept (the map's entities fit T6)");
+                            return true;
+                        }
                         output_.push_back(Barrier(entity, target));
                         Increment(renamed_, "WaW brush barricades -> T6 zbarriers");
                     }
@@ -267,7 +288,7 @@ namespace w2b::mapents
             std::string_view respawnExclusion_;
             std::map<std::string, bool, std::less<>> barriers_;
             Names volumeTargets_;
-            bool intermission_ = false;
+            bool intermission_ = false, keepsBoards_ = false;
             MapEntities output_;
             Json dropped_ = Json::object();
             Json renamed_ = Json::object();

@@ -1,5 +1,11 @@
 # Window barriers: BO2 zbarriers (approved exception)
 
+Decision 2026-12-13 (RedX2): a map whose entities fit T6 with every board keeps WaW's own window
+boards (`HoldsBoards` in `mapents/convert.cpp`, at most 384 map entities), run by the map's
+`_zombiemode_blockers`. The zbarrier below is only for maps without that room. In whole-map mode
+the map's script takes a zbarrier for one board, so on those maps the first tear opens the whole
+window; driving its six pieces one by one is still to do.
+
 Decision 2026-10-27 (user): windows stay BO2 `zbarrier`s. This is the only BO2 game system
 the user allows in place of the map's code. Reason: T6 leaves 912 map entities, and WaW's
 board chunks (about 7 per window) exhaust that budget (Project X: "G_Spawn: no free entities").

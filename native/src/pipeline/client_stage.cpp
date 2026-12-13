@@ -6,6 +6,7 @@
 #include "finish.h"
 #include "gsc/port/api.h"
 #include "gsc/port/clientport.h"
+#include "gsc/port/generators.h"
 #include "modutil.h"
 #include "weapons/weapon.h"
 
@@ -116,11 +117,13 @@ namespace w2b::pipeline
         }
         else
             warnings.push_back("CLIENT_NO_MAP_SCRIPT the map ships no client script: the client level script only waits for its local client");
+        const std::string animtrees = mod::IsFile(projectRoot / gsc::port::CLIENT_ANIMTREES) ? "    clientscripts\\mp\\waw\\_waw2bo2_animtrees::init();\n" : "";
         files::WriteText(projectRoot / "clientscripts/mp" / files::FromUtf8(project + ".csc"),
                          "// waw2bo2: the client level script T6 runs (generated). WaW starts the client with the\n"
                          "// map's client main(); so does this, after compat's client systems.\nmain()\n{\n"
                          // the WaW map's name, which compat's waw_client_getdvar answers for mapname
                          "    level.waw2bo2_mapname = \"" + request.wawMap + "\";\n"
+                             + animtrees +
                          "    clientscripts\\mp\\waw\\_waw2bo2_environment::init();\n"
                          // the map's room, package and music declarations on T6's audio runtime (WriteAmbCsc)
                          "    thread clientscripts\\mp\\" + project + "_amb::main();\n" +

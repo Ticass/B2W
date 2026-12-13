@@ -97,6 +97,24 @@ namespace w2b::gsc::port
         return registration;
     }
 
+    ScriptEffects EffectNames(const std::string_view source)
+    {
+        ScriptEffects out;
+        const auto tokens = Tokenize(source);
+        for (size_t i = 0; i < tokens.size(); ++i)
+        {
+            const auto& text = tokens[i].text;
+            if (tokens[i].kind != Kind::String || text.size() < 3 || text.front() != '"')
+                continue;
+            const auto name = text.substr(1, text.size() - 2);
+            if (i > 1 && tokens[i - 1].text == "(" && tokens[i - 2].Low() == "loadfx")
+                out.loaded.insert(name);
+            else if (Contains(name, "/"))
+                out.named.insert(name);
+        }
+        return out;
+    }
+
     std::string AssetsSource(const std::map<std::string, std::string>& fxTable, const std::optional<std::string>& wawMap,
                              const std::map<std::string, std::string>& weapons, const std::set<std::string>& boltedLoops,
                              const std::map<std::string, std::string>& zombieVarOverrides, const std::map<std::string, std::string>& tables)
@@ -675,7 +693,10 @@ waw_tesla_network_choke()
         auto trees = animtrees;
         if (std::find(trees.begin(), trees.end(), FXANIM_TREE) == trees.end())
             trees.push_back(FXANIM_TREE);
-        files::WriteText(outRoot / "maps" / "mp" / "waw" / "_waw2bo2_animtrees.gsc", AnimtreesSource(trees));
+        // SetAnim reaches a client as the tree's number in the server's list (t6zm.exe 0x50A400), which
+        // the client looks up in its own (0x6A1743): both sides register the same trees in one order.
+        for (const auto& path : {outRoot / "maps/mp/waw/_waw2bo2_animtrees.gsc", outRoot / CLIENT_ANIMTREES})
+            files::WriteText(path, AnimtreesSource(trees));
         files::WriteText(mainGsc, LevelEntrySource(mapName));
     }
 
