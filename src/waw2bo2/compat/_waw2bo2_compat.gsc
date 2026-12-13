@@ -208,6 +208,11 @@ init()
     // without the nazi_zombie_ prefix (Clinic of Evil's sanatorium) its
     // zombie loadout only through this dvar. T6 never sets it.
     setdvar( "zombiemode", "1" );
+    // T4 CG_RegisterDvars (0x646708, 0x646736): both default to 1 and stay 1
+    // unless the player turns blood off. T6 registers neither, so they read 0
+    // and WaW's is_mature() dropped the headshot blood and every gib.
+    waw_default_dvar( "cg_blood", "1" );
+    waw_default_dvar( "cg_mature", "1" );
     // Opt-in console fixes (compat/waw_fixes.json), all off by default.
     maps\mp\waw\_waw2bo2_fixes::register();
     // Converted maps run on Plutonium T6. WaW scorebar libraries use this
@@ -238,7 +243,7 @@ init()
         level.waw2bo2_bo2_weapons = [];
     maps\mp\waw\_waw2bo2_assets::init();
     maps\mp\waw\_waw2bo2_destructibles::init();
-    level thread waw_destructibles_start();
+    waw_destructibles_start();
     maps\mp\waw\_waw2bo2_hint_defaults::init();
     maps\mp\waw\_waw2bo2_bo2weapons::init();
     maps\mp\waw\_waw2bo2_visions::init();
@@ -1262,6 +1267,13 @@ waw_native_hintstring( string )
 
 // ---- dvars ----
 
+// a dvar T4's engine registers and T6's does not; a value the player set stays
+waw_default_dvar( name, value )
+{
+    if ( getdvar( name ) == "" )
+        setdvar( name, value );
+}
+
 // T4's mapname is the WaW map's name; T6's is the converted project's. WaW scripts decide
 // by it: _load sets level.script from it, and _loadout gives the zombie loadout to a
 // "nazi_zombie_" map (else the campaign's default guns).
@@ -1380,6 +1392,27 @@ waw_anim_useanimtree( tree )
 waw_anim_setanim( animname, weight, time, rate )
 {
     report( "XANIM", animname );
+}
+
+// T6's scripts have no SetAnimKnob. Its knob fades the clip's siblings out; the
+// converted animtrees are flat, so that is the knob's clip before this one.
+waw_setanimknob( clip, weight, time, rate )
+{
+    if ( isai( self ) || !isdefined( clip ) || isstring( clip ) )
+    {
+        report( "GSC", "setanimknob" );
+        return;
+    }
+    if ( !isdefined( weight ) )
+        weight = 1;
+    if ( !isdefined( time ) )
+        time = 0.2;
+    if ( !isdefined( rate ) )
+        rate = 1;
+    if ( isdefined( self.waw_knob ) && self.waw_knob != clip )
+        self clearanim( self.waw_knob, time );
+    self.waw_knob = clip;
+    self setanim( clip, weight, time, rate );
 }
 
 waw_anim_clearanim( animname, time )
@@ -1572,6 +1605,38 @@ waw_get_number_variants( prefix )
         if ( !waw_soundexists( prefix + "_" + i ) )
             return i;
     return 100;
+}
+
+// WaW SetGoalPos( origin, angles ): once stopped at the goal the actor turns to
+// the goal yaw and the engine sends "orientdone" (T4 sub_4C8960 sets the turn
+// flag actor+6660, sub_4D5350 notifies). T6 keeps the sender (0x5FFE10, flag
+// actor+0x1A0) but its stop handler (0x8FE980) never sets the flag, so a script
+// waiting on the notify alone stands still for good: Nacht's tear_into_building.
+waw_setgoalpos( origin, angles )
+{
+    self notify( "waw_new_goal" );
+    if ( !isdefined( angles ) )
+    {
+        self setgoalpos( origin );
+        return;
+    }
+    self setgoalpos( origin, angles );
+    self thread waw_goal_orientdone( angles[1] );
+}
+
+waw_goal_orientdone( yaw )
+{
+    self endon( "death" );
+    self endon( "waw_new_goal" );
+    self waittill( "goal" );
+    // WaW's later _zombiemode_spawner::tear_into_building allows the turn 1 second
+    for ( i = 0; i < 20; i++ )
+    {
+        wait 0.05;
+        if ( abs( angleclamp180( self.angles[1] - yaw ) ) < 1 )
+            break;
+    }
+    self notify( "orientdone" );
 }
 
 // Conversion diagnostic: a zombie that has not moved 32 units in 15 s while
@@ -3083,7 +3148,7 @@ waw_destructible_def( name, base )
     return definition;
 }
 
-waw_destructible_piece( bone, parent, parentpercent, bulletscale, explosivescale, health )
+waw_destructible_piece( bone, parent, parentpercent, bulletscale, explosivescale, transfer, health )
 {
     piece = spawnstruct();
     piece.bone = bone;
@@ -3091,6 +3156,7 @@ waw_destructible_piece( bone, parent, parentpercent, bulletscale, explosivescale
     piece.parentpercent = parentpercent;
     piece.bulletscale = bulletscale;
     piece.explosivescale = explosivescale;
+    piece.transfer = transfer;
     piece.health = health;
     piece.stages = [];
     self.pieces[self.pieces.size] = piece;
@@ -3131,9 +3197,10 @@ waw_destructible_place( origin, name )
     return place;
 }
 
+// Runs before the map's main(): its _destructible::setup_destructibles reads
+// destructibledef there, and threads the fire and explosion on it.
 waw_destructibles_start()
 {
-    waittillframeend;
     if ( !isdefined( level.waw_destructibles_placed ) || !level.waw_destructibles_placed.size )
         return;
     models = getentarray( "script_model", "classname" );
@@ -3144,6 +3211,10 @@ waw_destructibles_start()
             if ( !isdefined( ent.waw_destructible ) && distancesquared( ent.origin, place.origin ) < 1 )
             {
                 ent.waw_destructible = definition;
+                // the converter takes the key off the entity, T6 would look its own asset up
+                ent.destructibledef = place.name;
+                // t4sp 0x56E30C: the entity starts with its first piece's health
+                ent.health = definition.pieces[0].health;
                 ent thread waw_destructible_think();
                 break;
             }
@@ -3179,30 +3250,36 @@ waw_destructible_stage_for( index, health )
 
 waw_destructible_think()
 {
-    self endon( "death" );
+    // no endon death: at 0 health the engine notifies it, and the pieces still break
     definition = self.waw_destructible;
     self.waw_piece_health = [];
     self.waw_piece_model = [];
     for ( i = 0; i < definition.pieces.size; i++ )
         self.waw_piece_health[i] = definition.pieces[i].health;
     self.waw_pieces_shown = 0;
-    // only the pieces have health in WaW; a BO2 script_model dies at 0 ("death")
-    self.health = 1000000;
     self setcandamage( 1 );
     for ( ;; )
     {
         self waittill( "damage", amount, attacker, direction, point, type );
-        self.health = 1000000;
         if ( !isdefined( direction ) )
             direction = ( 0, 0, 1 );
         if ( !self.waw_pieces_shown )
             self waw_destructible_show_pieces();
+        if ( !isdefined( self ) )
+            return;
         splash = type == "MOD_GRENADE_SPLASH" || type == "MOD_PROJECTILE_SPLASH" || type == "MOD_EXPLOSIVE";
         if ( splash )
         {
             // t4sp 0x56EC70: radius damage reaches every piece, at the explosive scale
+            // and the entity by the piece that passes the most on (0x56F4B4)
+            passed = 0;
             for ( i = 0; i < definition.pieces.size; i++ )
-                self waw_destructible_damage( i, int( amount * definition.pieces[i].explosivescale ), type, direction );
+            {
+                piece = definition.pieces[i];
+                passed = max( passed, amount * piece.explosivescale * piece.transfer );
+                self waw_destructible_damage( i, int( amount * piece.explosivescale ), type, direction, attacker );
+            }
+            self waw_destructible_entity_damage( amount, int( passed ) );
             continue;
         }
         // t4sp 0x56F950: the piece hit; projectiles and grenades at the explosive scale
@@ -3211,8 +3288,18 @@ waw_destructible_think()
         scale = piece.bulletscale;
         if ( type == "MOD_GRENADE" || type == "MOD_PROJECTILE" )
             scale = piece.explosivescale;
-        self waw_destructible_damage( index, int( amount * scale ), type, direction );
+        self waw_destructible_damage( index, int( amount * scale ), type, direction, attacker );
+        // t4sp 0x56FBA9
+        self waw_destructible_entity_damage( amount, int( int( amount * scale ) * piece.transfer ) );
     }
+}
+
+// WaW's entity loses what its pieces pass on; T6 took the whole hit off already.
+// The difference goes back, so health a map's script changed meanwhile stands.
+waw_destructible_entity_damage( amount, passed )
+{
+    if ( passed != amount )
+        self.health += amount - passed;
 }
 
 // the base model until the first damage, then the pieces (t4sp 0x5717F0)
@@ -3302,11 +3389,12 @@ waw_destructible_detach( index )
 
 waw_destructible_reattach()
 {
-    self endon( "death" );
     attached = self.waw_piece_model;
     foreach ( index, model in attached )
         self waw_destructible_detach( index );
     wait 0.05;
+    if ( !isdefined( self ) )
+        return;
     foreach ( index, model in attached )
         if ( !isdefined( self.waw_piece_model[index] ) )
             self waw_destructible_attach( index, model );
@@ -3348,7 +3436,7 @@ waw_destructible_piece_at( point )
 }
 
 // t4sp 0x56E890
-waw_destructible_damage( index, amount, type, direction )
+waw_destructible_damage( index, amount, type, direction, attacker )
 {
     definition = self.waw_destructible;
     piece = definition.pieces[index];
@@ -3379,7 +3467,7 @@ waw_destructible_damage( index, amount, type, direction )
     if ( current != target && current >= 0 )
     {
         if ( isdefined( piece.stages[current].notifyname ) )
-            self notify( piece.stages[current].notifyname );
+            self notify( "broken", piece.stages[current].notifyname, attacker );
         if ( index == 0 )
         {
             self stoploopsound();
@@ -3399,7 +3487,7 @@ waw_destructible_damage( index, amount, type, direction )
         {
             transferred = int( amount * definition.pieces[i].parentpercent );
             if ( transferred != 0 )
-                self waw_destructible_damage( i, transferred, type, direction );
+                self waw_destructible_damage( i, transferred, type, direction, attacker );
         }
 }
 

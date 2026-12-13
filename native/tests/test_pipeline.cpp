@@ -22,6 +22,7 @@
 #include "gsc/port/staging.h"
 #include "gsc/port/zombiebehavior.h"
 #include "gsc/tokens.h"
+#include "mapents/entities.h"
 #include "models/identities.h"
 #include "models/models.h"
 #include "physics/physics.h"
@@ -276,6 +277,66 @@ TEST_CASE("a player's spawn method stays T6's ClientSpawn while an entity spawn 
     CHECK_FALSE(translator.ResolveBuiltin("spawn", 2, "test", {}, true).has_value());
     CHECK(translator.ResolveBuiltin("spawn", 2, "test", {}, false) == "maps\\mp\\waw\\_waw2bo2_compat::waw_spawn");
     CHECK(translator.ResolveBuiltin("spawn", 5, "test", {}, std::nullopt) == "maps\\mp\\waw\\_waw2bo2_compat::waw_spawn");
+}
+
+TEST_CASE("a goal with a yaw goes through compat, which sends WaW's orientdone", "[pipeline]")
+{
+    // T6's stop handler (t6zm.exe 0x8FE980) never sets the flag its orientdone sender reads
+    w2b::gsc::port::SetCompatDir(W2B_COMPAT_DIR);
+    w2b::gsc::port::Sources sources({}, {}, std::nullopt, {});
+    w2b::gsc::port::T6Api api;
+    api.methods["setgoalpos"] = {1, 2};
+    w2b::gsc::port::PortReport report;
+    w2b::gsc::port::Translator translator(sources, api, report);
+    CHECK(translator.ResolveBuiltin("setgoalpos", 2, "test", {}, true) == "maps\\mp\\waw\\_waw2bo2_compat::waw_setgoalpos");
+    // a goal without a yaw ends the wait of the one before
+    CHECK(translator.ResolveBuiltin("setgoalpos", 1, "test", {}, true) == "maps\\mp\\waw\\_waw2bo2_compat::waw_setgoalpos");
+}
+
+TEST_CASE("server and client register the same animtrees in the same order", "[pipeline]")
+{
+    const auto folder = std::filesystem::temp_directory_path() / "w2b_level_entry";
+    std::filesystem::remove_all(folder);
+    w2b::gsc::port::SetCompatDir(W2B_COMPAT_DIR);
+    w2b::gsc::port::WriteLevelEntry(folder / "maps/mp/zm_test.gsc", folder, "nazi_zombie_test", {"waw2bo2_vehicles"});
+    const auto server = w2b::files::ReadText(folder / "maps/mp/waw/_waw2bo2_animtrees.gsc");
+    CHECK(server.find("waw2bo2_vehicles") < server.find("fxanim_props"));
+    CHECK(w2b::files::ReadText(folder / w2b::gsc::port::CLIENT_ANIMTREES) == server);
+    std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("SetAnimKnob, which T6's scripts lack, goes to compat", "[pipeline]")
+{
+    w2b::gsc::port::SetCompatDir(W2B_COMPAT_DIR);
+    w2b::gsc::port::Sources sources({}, {}, std::nullopt, {});
+    const w2b::gsc::port::T6Api api;
+    w2b::gsc::port::PortReport report;
+    w2b::gsc::port::Translator translator(sources, api, report);
+    CHECK(translator.ResolveBuiltin("setanimknob", 4, "test", {}, true) == "maps\\mp\\waw\\_waw2bo2_compat::waw_setanimknob");
+}
+
+TEST_CASE("a script's effects include those a helper loads through a variable", "[pipeline]")
+{
+    const auto effects = w2b::gsc::port::EffectNames("f() { level._effect[\"a\"] = LoadFX( \"env/fire/fx_a\" ); // loadfx( \"dev/fx_b\" )\n"
+                                                     "set_pre_explosion( \"dest_truck\", \"destructibles/fx_Fire\" ); }");
+    CHECK(effects.loaded == std::set<std::string>{"env/fire/fx_a"});
+    CHECK(effects.named == std::set<std::string>{"destructibles/fx_Fire"});
+}
+
+TEST_CASE("a window keeps WaW's boards while the map's entities fit T6", "[pipeline]")
+{
+    using namespace w2b::mapents;
+    const auto barriers = [](const std::size_t others) {
+        MapEntities entities{{{"classname", "worldspawn"}},
+                             {{"classname", "script_struct"}, {"targetname", "exterior_goal"}, {"target", "window"}, {"origin", "0 0 0"}},
+                             {{"classname", "script_brushmodel"}, {"targetname", "window"}, {"model", "*1"}, {"origin", "0 0 0"}}};
+        for (std::size_t i = 0; i < others; ++i)
+            entities.push_back({{"classname", "script_origin"}, {"origin", "0 0 0"}});
+        const auto converted = Convert(std::move(entities), "zm_test", {}, {}, "");
+        return std::ranges::count_if(converted.entities, [](const MapEntity& entity) { return Field(entity, "classname").starts_with("zbarrier_"); });
+    };
+    CHECK(barriers(10) == 0);
+    CHECK(barriers(500) == 1);
 }
 
 TEST_CASE("the actor glue leaves the map's damage callbacks to WaW's own spawner", "[pipeline]")

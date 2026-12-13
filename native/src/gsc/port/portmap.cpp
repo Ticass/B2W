@@ -25,6 +25,23 @@ namespace w2b::gsc::port
         const std::pair<const char*, const char*> DAMAGE_PRELUDES[] = {{"maps\\_zombiemode", "player_damage_override"}, {"maps\\_callbackglobal", "callback_playerdamage"}};
         const std::pair<const char*, const char*> ALTMELEE_WEAPONS[] = {{"specialty_altmelee", "bowie_knife_zm"}};
 
+        // a ported script is the map's own or stock WaW's
+        void CollectEffects(const Sources& sources, const std::string& path, PortReport& report)
+        {
+            const auto* source = sources.Source(path + ".gsc");
+            if (!source)
+                return;
+            const auto effects = EffectNames(*source);
+            report.fx.insert(report.fx.end(), effects.loaded.begin(), effects.loaded.end());
+            report.fxNamed.insert(report.fxNamed.end(), effects.named.begin(), effects.named.end());
+        }
+
+        void SortUnique(std::vector<std::string>& names)
+        {
+            std::sort(names.begin(), names.end());
+            names.erase(std::unique(names.begin(), names.end()), names.end());
+        }
+
         bool Ok(const std::optional<std::string>& value)
         {
             return value && !value->empty();
@@ -344,7 +361,6 @@ namespace w2b::gsc::port
         tr.queue.push_back(main);
         for (const auto& name : options.actorTypes)
             tr.Want("aitype\\" + name);
-        static const regex::Regex loadfx(R"re(loadfx\s*\(\s*"([^"]+)")re", regex::IGNORECASE);
         std::vector<std::string> extracted;
         while (!tr.queue.empty() || !tr.coreQueue.empty())
         {
@@ -365,9 +381,7 @@ namespace w2b::gsc::port
             files::WriteText(outRoot / files::FromUtf8(Posix(PortedPath(path)) + ".gsc"), text);
             tr.done.emplace_back(path, std::move(text));
             report.ported.push_back(path);
-            if (const auto* source = sources.text->Find(path + ".gsc"))
-                for (const auto& row : loadfx.FindAll(*source))
-                    report.fx.push_back(row[0]);
+            CollectEffects(sources, path, report);
         }
         if (!extracted.empty())
         {
@@ -378,8 +392,8 @@ namespace w2b::gsc::port
         }
         files::WriteText(outDir / "_waw2bo2_stubs.gsc", tr.StubSource());
         WriteSupportDefaults(outRoot, outDir, options, mapName);
-        std::set<std::string> fx(report.fx.begin(), report.fx.end());
-        report.fx.assign(fx.begin(), fx.end());
+        SortUnique(report.fx);
+        SortUnique(report.fxNamed);
         WriteNativeActors(outRoot, options, actorKinds, report);
         Phase("FixArity(outRoot, api, &report);");
         FixArity(outRoot, api, &report);
@@ -583,7 +597,6 @@ namespace w2b::gsc::port
         else
             report.errors.push_back(std::string(LOADOUT) + ".gsc with init_loadout/give_model not found (map or stock): players keep the BO2 template's characters");
         std::vector<std::string> coreParts;
-        static const regex::Regex loadfx(R"re(loadfx\s*\(\s*"([^"]+)")re", regex::IGNORECASE);
         const auto drain = [&]
         {
             while (!tr.queue.empty() || !tr.coreQueue.empty())
@@ -605,11 +618,7 @@ namespace w2b::gsc::port
                 tr.done.emplace_back(path, text);
                 files::WriteText(outRoot / files::FromUtf8(Posix(PortedPath(path)) + ".gsc"), text);
                 report.ported.push_back(path);
-                std::set<std::string> effects;
-                if (const auto* source = sources.text->Find(path + ".gsc"))
-                    for (const auto& row : loadfx.FindAll(*source))
-                        effects.insert(row[0]);
-                report.fx.insert(report.fx.end(), effects.begin(), effects.end());
+                CollectEffects(sources, path, report);
             }
         };
         drain();
@@ -746,10 +755,8 @@ namespace w2b::gsc::port
             report.weaponRegistration[role] = list;
         }
         report.characters = appearance;
-        {
-            std::set<std::string> fx(report.fx.begin(), report.fx.end());
-            report.fx.assign(fx.begin(), fx.end());
-        }
+        SortUnique(report.fx);
+        SortUnique(report.fxNamed);
         WriteNativeActors(outRoot, options, actorKinds, report);
         Phase("FixArity(outRoot, api, &report);");
         FixArity(outRoot, api, &report);

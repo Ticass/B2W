@@ -90,7 +90,7 @@ namespace w2b::pipeline
             {
                 lines.push_back("    p = d maps\\mp\\waw\\_waw2bo2_compat::waw_destructible_piece( " + Quote(piece["attachBone"]) + ", " + Number(piece["parentPiece"]) + ", " +
                                 Number(piece["parentDamagePercent"]) + ", " + Number(piece["bulletDamageScale"]) + ", " + Number(piece["explosiveDamageScale"]) + ", " +
-                                Number(piece["health"]) + " );");
+                                Number(piece["entityDamageTransfer"]) + ", " + Number(piece["health"]) + " );");
                 for (const auto& stage : piece["models"])
                 {
                     if (!stage["model"].is_string())

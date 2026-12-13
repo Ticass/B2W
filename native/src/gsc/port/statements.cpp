@@ -149,6 +149,7 @@ namespace w2b::gsc::port
             counts[k] = rewrites.values.at(k);
         j["rewrites"] = counts;
         j["fx"] = fx;
+        j["fx_named"] = fxNamed;
         j["animtrees"] = dictOfLists(animtrees);
         j["errors"] = errors;
         j["waw_hud_materials"] = wawHudMaterials;

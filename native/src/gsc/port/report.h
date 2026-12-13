@@ -40,7 +40,8 @@ namespace w2b::gsc::port
         std::vector<std::string> ported, coreOverrides, extracted;
         OrderedMap<std::vector<std::string>> unsupported;
         OrderedMap<long long> rewrites; // report.rewrites[k] += n creates k even for n == 0
-        std::vector<std::string> fx;
+        std::vector<std::string> fx;      // effects the ported scripts load by a literal name
+        std::vector<std::string> fxNamed; // other literals that may name an effect a script loads through a variable
         OrderedMap<std::vector<std::string>> animtrees;
         std::vector<std::string> errors;
         bool characters = false;

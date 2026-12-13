@@ -88,8 +88,7 @@ Important behavior:
 
 - WaW's `main` search path supplies stock textures and sounds. Using only the
   map folder produces missing-asset reports.
-- Ordinary WaW primary frags currently map to BO2's `frag_grenade_zm`;
-  special/custom grenade equipment is handled separately.
+- Grenades are the map's own WaW weapons (Stielhandgranate, Mk 2), like its guns.
 - Installing writes into Plutonium's mod folder. Close the game before
   replacing changed files; packaging skips identical files.
 
