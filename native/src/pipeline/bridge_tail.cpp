@@ -30,6 +30,7 @@
 #include "ingame_menus.h"
 #include "script_menus.h"
 #include "lighting_tail.h"
+#include "stock_shaders.h"
 #include "models/identities.h"
 #include "models/material_identity.h"
 #include "models/surface_fixes.h"
@@ -39,6 +40,7 @@
 #include "scripts_stage.h"
 #include "strings/localization.h"
 #include "world/grid_stage.h"
+#include "world/lighting_sources.h"
 #include "world/primary_lights.h"
 #include "world/zone_manifest.h"
 
@@ -384,6 +386,10 @@ namespace w2b::pipeline
                     uniqueShaders.insert((*p)["vertex_shader"].get<std::string>());
             }
             shaderContent["runtime"] = Json{{"active_materials", activeMaterials}, {"pixel_passes", active.size()}, {"vertex_passes", vertexPasses}, {"unique_shaders", uniqueShaders.size()}};
+            const auto stockShaders = WriteStockShaderReport(runtimeMaterials, projectRoot);
+            shaderContent["stock"] = Json{{"materials", stockShaders.materials}, {"passes", stockShaders.passes}, {"unbound_materials", stockShaders.unbound}};
+            if (const auto warning = StockShaderWarning(stockShaders))
+                warnings.push_back(*warning);
             content["shaders"] = shaderContent;
             if (Truthy(shaderReport.at("shaders")))
                 warnings.push_back("CONTENT_INCOMPLETE shaders: " + std::to_string(shaderReport.at("translated").get<long long>()) + " translated to SM5; " +
@@ -493,8 +499,12 @@ namespace w2b::pipeline
                 if (Truthy(modelLighting.value("outside_grid", Json())))
                     warnings.push_back(std::to_string(modelLighting["outside_grid"].get<long long>()) + " static models lie outside the WaW light grid: lit by palette entry 0");
                 const auto sunFile = files::FromUtf8(base + ".lighting.json");
-                if (fs::exists(sunFile))
+                if (!fs::exists(sunFile))
+                    errors.push_back("source lighting dump " + files::Utf8(sunFile) + " is missing; extract the map again");
+                else
                 {
+                    for (auto& gap : world::LightingGaps(world::ReadWawLighting(sunFile)))
+                        warnings.push_back(std::move(gap));
                     fs::copy_file(sunFile, projectRoot / "BSP/lighting.json", fs::copy_options::overwrite_existing);
                     fs::last_write_time(projectRoot / "BSP/lighting.json", fs::last_write_time(sunFile));
                     // the values a map script sets on the r_lightTweak* dvars are the sun WaW draws

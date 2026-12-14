@@ -5,6 +5,9 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <stdexcept>
 
 namespace w2b::shaders
 {
@@ -69,6 +72,80 @@ namespace w2b::shaders
         {
             const auto it = data.find(key);
             return it == data.end() || it->is_null() ? std::nullopt : std::optional(it->get<long long>());
+        }
+
+        // the literal's floats from their bit patterns: exact, NaN and infinities included
+        std::vector<double> LiteralFromBits(const Json& bits)
+        {
+            std::vector<double> out;
+            for (const auto& word : bits)
+                out.push_back(std::bit_cast<float>(word.get<std::uint32_t>()));
+            return out;
+        }
+
+        WawPassArg WawArgFromJson(const Json& arg)
+        {
+            WawPassArg a;
+            a.dest = arg.at("dest").get<long long>();
+            a.frequency = arg.at("frequency").get<long long>();
+            a.type = arg.at("type").get<long long>();
+            a.value = OptionalInt(arg, "value");
+            if (const auto bits = arg.find("literalBits"); bits != arg.end())
+                a.literal = LiteralFromBits(*bits);
+            a.index = OptionalInt(arg, "index");
+            a.firstRow = OptionalInt(arg, "firstRow");
+            a.rowCount = OptionalInt(arg, "rowCount");
+            return a;
+        }
+
+        std::optional<WawVertexDecl> WawVertexDeclFromJson(const Json& data)
+        {
+            if (data.is_null())
+                return std::nullopt;
+            WawVertexDecl decl;
+            decl.streamCount = data.at("streamCount").get<long long>();
+            decl.hasOptionalSource = data.at("hasOptionalSource").get<bool>();
+            decl.isLoaded = data.at("isLoaded").get<bool>();
+            for (const auto& route : data.at("routing"))
+                decl.routing.emplace_back(route.at("source").get<long long>(), route.at("dest").get<long long>());
+            return decl;
+        }
+
+        std::optional<WawProgram> WawProgramFromJson(const Json& data)
+        {
+            if (data.is_null())
+                return std::nullopt;
+            return WawProgram{data.at("name").get<std::string>(), data.at("programSize").get<long long>(), data.at("loadForRenderer").get<long long>()};
+        }
+
+        WawPass WawPassFromJson(const Json& pass)
+        {
+            WawPass p;
+            p.pixelShader = pass.at("pixelShader").get<std::string>();
+            p.vertexShader = pass.at("vertexShader").get<std::string>();
+            p.pixelProgram = WawProgramFromJson(pass.at("pixelProgram"));
+            p.vertexProgram = WawProgramFromJson(pass.at("vertexProgram"));
+            p.vertexDecl = WawVertexDeclFromJson(pass.at("vertexDecl"));
+            p.perPrimArgCount = pass.at("perPrimArgCount").get<long long>();
+            p.perObjArgCount = pass.at("perObjArgCount").get<long long>();
+            p.stableArgCount = pass.at("stableArgCount").get<long long>();
+            p.customSamplerFlags = pass.at("customSamplerFlags").get<long long>();
+            for (const auto& arg : pass.at("args"))
+                p.args.push_back(WawArgFromJson(arg));
+            return p;
+        }
+
+        // an empty object is an empty slot
+        std::optional<WawTechnique> WawTechniqueFromJson(const Json& technique)
+        {
+            if (technique.is_null() || technique.empty())
+                return std::nullopt;
+            WawTechnique t;
+            t.name = technique.at("name").get<std::string>();
+            t.flags = technique.at("flags").get<long long>();
+            for (const auto& pass : technique.at("passes"))
+                t.passes.push_back(WawPassFromJson(pass));
+            return t;
         }
     } // namespace
 
@@ -138,43 +215,22 @@ namespace w2b::shaders
         return found;
     }
 
-    WawTechniqueSet ReadWawTechniqueSet(const std::filesystem::path& path)
+    WawTechniqueSet WawTechniqueSetFromJson(const Json& data)
     {
-        const auto data = Json::parse(files::ReadText(path));
+        const auto version = data.value("_version", 1LL);
+        if (version != WAW_TECHSET_VERSION)
+            throw std::runtime_error("WaW technique set " + data.value("name", std::string("(unnamed)")) + " is dump version " + std::to_string(version) +
+                                     ", the converter reads version " + std::to_string(WAW_TECHSET_VERSION) + ": extract the map again");
         WawTechniqueSet set;
         set.name = data.at("name").get<std::string>();
+        set.worldVertFormat = data.at("worldVertFormat").get<long long>();
         for (const auto& technique : data.at("techniques"))
-        {
-            if (technique.is_null() || technique.empty())
-            {
-                set.techniques.emplace_back();
-                continue;
-            }
-            WawTechnique t;
-            t.name = technique.at("name").get<std::string>();
-            for (const auto& pass : technique.at("passes"))
-            {
-                WawPass p;
-                p.pixelShader = pass.at("pixelShader").get<std::string>();
-                p.vertexShader = pass.at("vertexShader").get<std::string>();
-                for (const auto& arg : pass.at("args"))
-                {
-                    WawPassArg a;
-                    a.dest = arg.at("dest").get<long long>();
-                    a.frequency = arg.at("frequency").get<long long>();
-                    a.type = arg.at("type").get<long long>();
-                    a.value = OptionalInt(arg, "value");
-                    if (const auto it = arg.find("literal"); it != arg.end() && !it->is_null())
-                        a.literal = it->get<std::vector<double>>();
-                    a.index = OptionalInt(arg, "index");
-                    a.firstRow = OptionalInt(arg, "firstRow");
-                    a.rowCount = OptionalInt(arg, "rowCount");
-                    p.args.push_back(std::move(a));
-                }
-                t.passes.push_back(std::move(p));
-            }
-            set.techniques.emplace_back(std::move(t));
-        }
+            set.techniques.push_back(WawTechniqueFromJson(technique));
         return set;
+    }
+
+    WawTechniqueSet ReadWawTechniqueSet(const std::filesystem::path& path)
+    {
+        return WawTechniqueSetFromJson(Json::parse(files::ReadText(path)));
     }
 } // namespace w2b::shaders

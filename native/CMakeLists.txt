@@ -83,7 +83,7 @@ add_library(w2b_shaders STATIC
 target_link_libraries(w2b_shaders PUBLIC w2b_core)
 
 add_library(w2b_shaderruntime STATIC src/shaders/output.cpp src/shaders/runtime.cpp src/shaders/runtime_analysis.cpp src/shaders/runtime_contracts.cpp
-    src/shaders/native_probes.cpp)
+    src/shaders/native_probes.cpp src/shaders/stock_passes.cpp)
 target_link_libraries(w2b_shaderruntime PUBLIC w2b_shaders w2b_materials w2b_gsc w2b_core)
 
 add_library(w2b_audio STATIC
@@ -162,6 +162,7 @@ add_library(w2b_world STATIC
     src/world/grid_stage.cpp
     src/world/inspect.cpp
     src/world/light_grid.cpp
+    src/world/lighting_sources.cpp
     src/world/mesh_merge.cpp
     src/world/one_way_collision.cpp
     src/world/primary_lights.cpp
@@ -254,7 +255,7 @@ add_library(w2b_pipeline STATIC src/pipeline/finish.cpp src/pipeline/audit.cpp s
     src/pipeline/menu_artwork.cpp src/pipeline/menu_pixels.cpp src/pipeline/menu_media.cpp
     src/pipeline/rumbles.cpp
     src/pipeline/materials_stage.cpp src/pipeline/effects_stage.cpp
-    src/pipeline/scripts_stage.cpp src/pipeline/hooks_stage.cpp src/pipeline/sound_mix.cpp src/pipeline/amb_stage.cpp src/pipeline/sound_refs.cpp src/pipeline/coverage_stage.cpp src/pipeline/hud_stage.cpp src/pipeline/hud_menus.cpp src/pipeline/source_zones.cpp src/pipeline/impact_table.cpp src/pipeline/unread_assets.cpp src/pipeline/destructibles.cpp src/pipeline/ingame_menus.cpp src/pipeline/script_menus.cpp src/pipeline/weapon_runtime.cpp src/pipeline/weapon_visuals.cpp src/pipeline/skybox_stage.cpp src/pipeline/client_stage.cpp src/pipeline/lighting_tail.cpp src/pipeline/bridge_tail.cpp
+    src/pipeline/scripts_stage.cpp src/pipeline/hooks_stage.cpp src/pipeline/sound_mix.cpp src/pipeline/amb_stage.cpp src/pipeline/sound_refs.cpp src/pipeline/coverage_stage.cpp src/pipeline/hud_stage.cpp src/pipeline/hud_menus.cpp src/pipeline/source_zones.cpp src/pipeline/impact_table.cpp src/pipeline/unread_assets.cpp src/pipeline/destructibles.cpp src/pipeline/ingame_menus.cpp src/pipeline/script_menus.cpp src/pipeline/weapon_runtime.cpp src/pipeline/weapon_visuals.cpp src/pipeline/skybox_stage.cpp src/pipeline/client_stage.cpp src/pipeline/lighting_tail.cpp src/pipeline/stock_shaders.cpp src/pipeline/bridge_tail.cpp
     src/pipeline/actor_trees.cpp src/pipeline/bridge_sound.cpp src/pipeline/bridge_geometry.cpp src/pipeline/geometry_materials.cpp
     src/pipeline/bridge_navigation.cpp src/pipeline/bridge_inventory.cpp src/pipeline/bridge_images.cpp
     src/pipeline/bridge_assets.cpp src/pipeline/bridge_stage.cpp src/pipeline/bridge_report.cpp src/pipeline/material_record.cpp)
@@ -272,7 +273,7 @@ enable_testing()
 if(EXISTS "${OAT_THIRDPARTY}/catch2/CMakeLists.txt")
     add_subdirectory("${OAT_THIRDPARTY}/catch2" catch2 EXCLUDE_FROM_ALL)
     add_executable(w2b_tests tests/test_text.cpp tests/test_registers.cpp tests/test_translate.cpp
-        tests/test_world_vertices.cpp tests/test_world_fbx.cpp tests/test_collision_world.cpp tests/test_textures.cpp tests/test_launcher.cpp tests/test_extract.cpp tests/test_pipeline.cpp tests/test_t6_material.cpp tests/test_gsc.cpp)
+        tests/test_world_vertices.cpp tests/test_world_fbx.cpp tests/test_collision_world.cpp tests/test_textures.cpp tests/test_launcher.cpp tests/test_extract.cpp tests/test_pipeline.cpp tests/test_t6_material.cpp tests/test_gsc.cpp tests/test_waw_sources.cpp)
     target_link_libraries(w2b_tests PRIVATE w2b_shaders w2b_world w2b_launcher w2b_extract w2b_pipeline w2b_models w2b_visions Catch2::Catch2WithMain)
     add_executable(fake_unlinker tests/fake_unlinker.cpp)
     add_dependencies(w2b_tests fake_unlinker)

@@ -33,8 +33,9 @@ BO2 bindings):
 }
 ```
 
-T4 material dumping retains vertex/pixel bytecode and original technique-pass
-arguments in `waw_techniquesets`. Bridge staging writes offline translations to
+T4 material dumping retains every field of the WaW technique set in
+`waw_techniquesets` (dump version 2, see "Lossless source dump" below) and the
+vertex/pixel bytecode in `shader_bin`. Bridge staging writes offline translations to
 `content_source/shaders`, then `shaderruntime` activates supported programs in
 live `shader_bin` and cloned T6 technique sets referenced by converted materials.
 Each activated program has a resource contract and bytecode hash recorded under
@@ -283,3 +284,58 @@ view and world transforms, including rotation and scale. Other inverse matrix
 reads remain unsupported. Both UNLIT and EMISSIVE routes bind the original
 shader pair and its material falloff constants; no portal surface is deleted.
 
+
+## Lossless source dump
+
+`SourceTechniqueSetDumperT4.h` (in `vendor/OpenAssetTools.patch`) writes
+`waw_techniquesets/<set>.json` with `_version` 2 and every field of T4's
+`MaterialTechniqueSet`: the set's `worldVertFormat`; each technique's `flags`;
+each pass's `vertexDecl` (`streamCount`, `hasOptionalSource`, `isLoaded`, the
+sixteen stream routes), `customSamplerFlags`, the per-prim/per-object/stable
+argument counts, and each program's `programSize` and `loadForRenderer`. A
+literal argument keeps its floats and their bit patterns (`literalBits`):
+NaN and infinities have no JSON number, and `-0` must stay `-0`. The reader
+(`WawTechniqueSetFromJson`) takes the floats from the bits. Fields left out
+on purpose are runtime pointers only: `hasBeenUploaded`,
+`remappedTechniqueSet`, the D3D9 shader and declaration objects.
+
+The dump fails loudly: a pass whose program has no bytecode, or a file that
+cannot be written, stops extraction instead of leaving a gap. The converter
+refuses a version 1 dump; changing the patch changes the OAT identity that
+keys the extraction cache, so maps extract again on their own.
+
+## Stock BO2 pass audit
+
+A converted material starts from a stock T6 technique set. After binding,
+`StockPasses` (`shaders/stock_passes.cpp`) lists every drawn pass (slots below
+`TECHNIQUE_FAKELIGHT_NORMAL`) whose vertex or pixel program is not a translated
+WaW program (`waw/runtime_*`). Programs only adapted to WaW data
+(`waw/native_probe_*`) are still BO2 code and are listed too. The material's
+runtime report carries the list as `stock_passes`; a slot the WaW set leaves
+empty while the donor has a pass is now reported in `unsupported` instead of
+being skipped. Every build writes `content_source/shaders/stock_passes.json`
+(materials with stock passes, with their `unsupported` reasons, and the
+materials the runtime never ran on) and one `BO2_STOCK_SHADER` warning.
+
+## Lighting coverage
+
+The T4 world dumper's `<map>.lighting.json` is version 2: besides the sun and
+lightmaps it holds the coronas, the sun flare (`sunflare_t`, materials by
+name), the outdoor volume (`outdoorLookupMatrix`, `outdoorImage`) and each
+static model's compiled `groundLighting`. `LightingGaps`
+(`world/lighting_sources.cpp`) turns each part the T6 world does not receive
+into a warning:
+
+| WaW data | Warning | Why it is not linked yet |
+|---|---|---|
+| coronas | `UNSUPPORTED_LIGHTING coronas` | T6 draws them with the world's corona material; T4's corona material is not identified |
+| sun flare | `UNSUPPORTED_LIGHTING sun flare` | `GfxWorldLinker::CleanGfxWorld` clears `sunflare_t`; the sprite and flare materials are not staged |
+| outdoor image | `BO2_FALLBACK image <waw> -> $outdoor` | the linker uses BO2's `$outdoor` over the world bounds |
+| `diffuseColor` set by the map | `UNSUPPORTED_LIGHTING sun diffuseColor` | the T6 sun is formed from `sunColor` only |
+| tree scatter | `UNSUPPORTED_LIGHTING tree scatter` | T6's sun has no such field |
+| `sunColorFromBsp` unlike `sunColor` | `UNSUPPORTED_LIGHTING sunColorFromBsp` | the T6 sun is formed from the parsed `sunColor` |
+| static model `groundLighting` | `UNSUPPORTED_LIGHTING static model ground lighting` | T6 static model lighting is baked from the WaW light grid |
+
+`cellCasterBits`, `surfaceCastsSunShadow` and the primary-light shadow
+visibility arrays are runtime blocks (`XFILE_BLOCK_RUNTIME` in OAT's T4 zone
+code): the map ships no data for them.
