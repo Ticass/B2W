@@ -487,10 +487,10 @@ index 32087c18..3947c57f 100644
  
 diff --git a/src/ObjWriting/Game/T4/Maps/WorldConverterDumperT4.cpp b/src/ObjWriting/Game/T4/Maps/WorldConverterDumperT4.cpp
 new file mode 100644
-index 00000000..d2d2e948
+index 00000000..bea8c7d0
 --- /dev/null
 +++ b/src/ObjWriting/Game/T4/Maps/WorldConverterDumperT4.cpp
-@@ -0,0 +1,703 @@
+@@ -0,0 +1,789 @@
 +#include "WorldConverterDumperT4.h"
 +
 +#include <array>
@@ -551,6 +551,86 @@ index 00000000..d2d2e948
 +        Write(stream, z);
 +        Write(stream, distance);
 +        Write(stream, material);
++    }
++
++    // an asset name without OAT's reference marker, "" for none
++    std::string CanonicalName(const char* name)
++    {
++        if (!name)
++            return "";
++        return name[0] == ',' ? std::string(name + 1) : std::string(name);
++    }
++
++    std::string MaterialName(const Material* material)
++    {
++        return material ? CanonicalName(material->info.name) : "";
++    }
++
++    std::string ImageName(const GfxImage* image)
++    {
++        return image ? CanonicalName(image->name) : "";
++    }
++
++    // v2 lighting: authored coronas (origin, radius, colour, intensity)
++    nlohmann::json Coronas(const GfxWorld& world)
++    {
++        if (world.coronaCount && !world.coronas)
++            throw std::runtime_error("WaW world has coronas and no corona array");
++        nlohmann::json out = nlohmann::json::array();
++        for (unsigned i = 0; i < world.coronaCount; ++i)
++        {
++            const auto& corona = world.coronas[i];
++            out.push_back({{"origin", corona.origin}, {"radius", corona.radius}, {"color", corona.color}, {"intensity", corona.intensity}});
++        }
++        return out;
++    }
++
++    // v2 lighting: the sun sprite, lens flare, blinding and glare the map compiled
++    nlohmann::json SunFlare(const sunflare_t& sun)
++    {
++        return {{"hasValidData", sun.hasValidData},
++                {"spriteMaterial", MaterialName(sun.spriteMaterial)},
++                {"flareMaterial", MaterialName(sun.flareMaterial)},
++                {"spriteSize", sun.spriteSize},
++                {"flareMinSize", sun.flareMinSize},
++                {"flareMinDot", sun.flareMinDot},
++                {"flareMaxSize", sun.flareMaxSize},
++                {"flareMaxDot", sun.flareMaxDot},
++                {"flareMaxAlpha", sun.flareMaxAlpha},
++                {"flareFadeInTime", sun.flareFadeInTime},
++                {"flareFadeOutTime", sun.flareFadeOutTime},
++                {"blindMinDot", sun.blindMinDot},
++                {"blindMaxDot", sun.blindMaxDot},
++                {"blindMaxDarken", sun.blindMaxDarken},
++                {"blindFadeInTime", sun.blindFadeInTime},
++                {"blindFadeOutTime", sun.blindFadeOutTime},
++                {"glareMinDot", sun.glareMinDot},
++                {"glareMaxDot", sun.glareMaxDot},
++                {"glareMaxLighten", sun.glareMaxLighten},
++                {"glareFadeInTime", sun.glareFadeInTime},
++                {"glareFadeOutTime", sun.glareFadeOutTime},
++                {"sunFxPosition", sun.sunFxPosition}};
++    }
++
++    // v2 lighting: the compiled outdoor volume (world position -> outdoor image texel)
++    nlohmann::json Outdoor(const GfxWorld& world)
++    {
++        nlohmann::json matrix = nlohmann::json::array();
++        for (const auto& row : world.outdoorLookupMatrix)
++            matrix.push_back(row);
++        return {{"lookupMatrix", matrix}, {"image", ImageName(world.outdoorImage)}};
++    }
++
++    // v2 lighting: each static model's compiled ground lighting colour (B8G8R8A8, packed)
++    nlohmann::json GroundLighting(const GfxWorld& world)
++    {
++        const auto count = world.dpvs.smodelCount;
++        if (count && !world.dpvs.smodelInsts)
++            throw std::runtime_error("WaW world has static models and no static model instances");
++        nlohmann::json out = nlohmann::json::array();
++        for (unsigned i = 0; i < count; ++i)
++            out.push_back(world.dpvs.smodelInsts[i].groundLighting.packed);
++        return out;
 +    }
 +} // namespace
 +
@@ -652,7 +732,7 @@ index 00000000..d2d2e948
 +        // not a claim that copying a lightmap into T6 produces correct light.
 +        using nlohmann::json;
 +        const auto& sun = world->sunParse;
-+        json lighting = {{"_type", "waw2bo2_lighting"}, {"_game", "T4"}, {"_version", 1},
++        json lighting = {{"_type", "waw2bo2_lighting"}, {"_game", "T4"}, {"_version", 2},
 +                         {"primaryLightCount", world->primaryLightCount},
 +                         {"sunPrimaryLightIndex", world->sunPrimaryLightIndex}, {"lightmaps", json::array()}};
 +        auto& s = lighting["sun"];
@@ -668,6 +748,10 @@ index 00000000..d2d2e948
 +        s["diffuseColor"] = sun.diffuseColor;
 +        s["angles"] = sun.angles;
 +        lighting["sunColorFromBsp"] = world->sunColorFromBsp;
++        lighting["coronas"] = Coronas(*world);
++        lighting["sunFlare"] = SunFlare(world->sun);
++        lighting["outdoor"] = Outdoor(*world);
++        lighting["smodelGroundLighting"] = GroundLighting(*world);
 +        for (int i = 0; i < world->lightmapCount; ++i)
 +        {
 +            const auto& lm = world->lightmaps[i];
@@ -676,7 +760,9 @@ index 00000000..d2d2e948
 +                {"secondary", lm.secondary && lm.secondary->name ? lm.secondary->name : ""}});
 +        }
 +        const auto jsonFile = context.OpenAssetFile(OutputName(asset.m_name, ".lighting.json"));
-+        if (jsonFile) *jsonFile << std::setw(2) << lighting << '\n';
++        if (!jsonFile)
++            throw std::runtime_error("Could not write the WaW lighting interchange");
++        *jsonFile << std::setw(2) << lighting << '\n';
 +
 +        // Baked reflection probes: origin + cube image per probe, the probes
 +        // each cell offers dynamic models, and each static model's probe
@@ -1299,88 +1385,170 @@ index 0106f665..3ad7fbea 100644
  } // namespace T4
 diff --git a/src/ObjWriting/Game/T4/Material/SourceTechniqueSetDumperT4.h b/src/ObjWriting/Game/T4/Material/SourceTechniqueSetDumperT4.h
 new file mode 100644
-index 00000000..2eb18335
+index 00000000..14de2ddf
 --- /dev/null
 +++ b/src/ObjWriting/Game/T4/Material/SourceTechniqueSetDumperT4.h
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,160 @@
 +#pragma once
 +#include "Dumping/AssetDumpingContext.h"
 +#include "Game/T4/T4.h"
++#include <bit>
++#include <cstdint>
++#include <format>
 +#include <nlohmann/json.hpp>
++#include <stdexcept>
++#include <string>
 +
++// B2W: every field of a WaW technique set, so the converter translates the
++// original passes and never has to guess one. Version 2 adds the set's world
++// vertex format, technique flags, the pass vertex declarations, sampler flags
++// and argument counts, literal bit patterns and the programs' load flags.
 +namespace T4
 +{
-+inline void DumpSourceTechniqueSet(AssetDumpingContext& context, const MaterialTechniqueSet* set)
-+{
-+        // Preserve native shader bytecode for measured cross-engine translation.
-+        if (set && set->name && set->name[0] != ',')
++    namespace source_techset
++    {
++        constexpr int VERSION = 2;
++
++        inline nlohmann::json VertexDecl(const MaterialVertexDeclaration* decl)
 +        {
-+            nlohmann::json sourceSet;
-+            sourceSet["name"] = set->name;
-+            sourceSet["techniques"] = nlohmann::json::array();
-+            for (const auto* technique : set->techniques)
-+            {
-+                nlohmann::json techJs = nlohmann::json::object();
-+                if (!technique)
-+                {
-+                    sourceSet["techniques"].push_back(techJs);
-+                    continue;
-+                }
-+                techJs["name"] = technique->name;
-+                techJs["passes"] = nlohmann::json::array();
-+                for (unsigned p = 0; p < technique->passCount; ++p)
-+                {
-+                    const auto& pass = technique->passArray[p];
-+                    nlohmann::json passJs;
-+                    passJs["pixelShader"] = pass.pixelShader ? pass.pixelShader->name : "";
-+                    passJs["vertexShader"] = pass.vertexShader ? pass.vertexShader->name : "";
-+                    passJs["args"] = nlohmann::json::array();
-+                    const unsigned count = pass.perPrimArgCount + pass.perObjArgCount + pass.stableArgCount;
-+                    for (unsigned a = 0; a < count; ++a)
-+                    {
-+                        const auto& arg = pass.args[a];
-+                        nlohmann::json aj;
-+                        aj["type"] = arg.type;
-+                        aj["dest"] = arg.dest;
-+                        aj["frequency"] = a < pass.perPrimArgCount ? 0 : a < static_cast<unsigned>(pass.perPrimArgCount + pass.perObjArgCount) ? 1 : 2;
-+                        if (arg.type == MTL_ARG_LITERAL_VERTEX_CONST || arg.type == MTL_ARG_LITERAL_PIXEL_CONST)
-+                            aj["literal"] = {(*arg.u.literalConst)[0], (*arg.u.literalConst)[1], (*arg.u.literalConst)[2], (*arg.u.literalConst)[3]};
-+                        else if (arg.type == MTL_ARG_CODE_VERTEX_CONST || arg.type == MTL_ARG_CODE_PIXEL_CONST)
-+                        {
-+                            aj["index"] = arg.u.codeConst.index;
-+                            aj["firstRow"] = arg.u.codeConst.firstRow;
-+                            aj["rowCount"] = arg.u.codeConst.rowCount;
-+                        }
-+                        else
-+                            aj["value"] = arg.u.nameHash;
-+                        passJs["args"].push_back(aj);
-+                    }
-+                    techJs["passes"].push_back(passJs);
-+                    const auto* shader = technique->passArray[p].pixelShader;
-+                    if (shader && shader->name && shader->prog.loadDef.program)
-+                    {
-+                        const auto file = context.OpenAssetFile(std::string("shader_bin/ps_") + shader->name + ".cso");
-+                        if (file)
-+                            file->write(reinterpret_cast<const char*>(shader->prog.loadDef.program),
-+                                        shader->prog.loadDef.programSize * sizeof(unsigned int));
-+                    }
-+                    const auto* vertexShader = technique->passArray[p].vertexShader;
-+                    if (vertexShader && vertexShader->name && vertexShader->prog.loadDef.program)
-+                    {
-+                        const auto file = context.OpenAssetFile(std::string("shader_bin/vs_") + vertexShader->name + ".cso");
-+                        if (file)
-+                            file->write(reinterpret_cast<const char*>(vertexShader->prog.loadDef.program),
-+                                        vertexShader->prog.loadDef.programSize * sizeof(unsigned int));
-+                    }
-+                }
-+                sourceSet["techniques"].push_back(techJs);
-+            }
-+            const auto sourceFile = context.OpenAssetFile(std::string("waw_techniquesets/") + set->name + ".json");
-+            if (sourceFile)
-+                *sourceFile << sourceSet.dump(2);
++            if (!decl)
++                return nullptr;
++            nlohmann::json routing = nlohmann::json::array();
++            for (const auto& route : decl->routing.data)
++                routing.push_back({{"source", route.source}, {"dest", route.dest}});
++            return {{"streamCount", decl->streamCount}, {"hasOptionalSource", decl->hasOptionalSource}, {"isLoaded", decl->isLoaded}, {"routing", routing}};
 +        }
-+}
-+}
++
++        inline unsigned Frequency(const MaterialPass& pass, const unsigned argIndex)
++        {
++            if (argIndex < pass.perPrimArgCount)
++                return 0;
++            return argIndex < static_cast<unsigned>(pass.perPrimArgCount + pass.perObjArgCount) ? 1 : 2;
++        }
++
++        inline bool IsLiteral(const MaterialShaderArgument& arg)
++        {
++            return arg.type == MTL_ARG_LITERAL_VERTEX_CONST || arg.type == MTL_ARG_LITERAL_PIXEL_CONST;
++        }
++
++        inline bool IsCodeConst(const MaterialShaderArgument& arg)
++        {
++            return arg.type == MTL_ARG_CODE_VERTEX_CONST || arg.type == MTL_ARG_CODE_PIXEL_CONST;
++        }
++
++        // the floats for reading, their bits for exactness (NaN and infinities have no JSON number)
++        inline void AddLiteral(nlohmann::json& out, const float (&literal)[4])
++        {
++            nlohmann::json bits = nlohmann::json::array();
++            for (const auto value : literal)
++                bits.push_back(std::bit_cast<std::uint32_t>(value));
++            out["literal"] = {literal[0], literal[1], literal[2], literal[3]};
++            out["literalBits"] = bits;
++        }
++
++        inline nlohmann::json Argument(const MaterialPass& pass, const unsigned argIndex)
++        {
++            const auto& arg = pass.args[argIndex];
++            nlohmann::json out = {{"type", arg.type}, {"dest", arg.dest}, {"frequency", Frequency(pass, argIndex)}};
++            if (IsLiteral(arg))
++            {
++                if (!arg.u.literalConst)
++                    throw std::runtime_error(std::format("WaW literal argument {} has no value", argIndex));
++                AddLiteral(out, *arg.u.literalConst);
++                return out;
++            }
++            if (IsCodeConst(arg))
++            {
++                out["index"] = arg.u.codeConst.index;
++                out["firstRow"] = arg.u.codeConst.firstRow;
++                out["rowCount"] = arg.u.codeConst.rowCount;
++                return out;
++            }
++            // material constant/sampler name hash or code sampler index (same union bits)
++            out["value"] = arg.u.nameHash;
++            return out;
++        }
++
++        template<typename Shader> std::string Name(const Shader* shader)
++        {
++            return shader && shader->name ? shader->name : "";
++        }
++
++        template<typename Shader> nlohmann::json Program(const Shader* shader)
++        {
++            if (!shader)
++                return nullptr;
++            return {{"name", Name(shader)}, {"programSize", shader->prog.loadDef.programSize}, {"loadForRenderer", shader->prog.loadDef.loadForRenderer}};
++        }
++
++        // the program's D3D9 token stream, byte for byte
++        template<typename Shader> void WriteProgram(AssetDumpingContext& context, const Shader* shader, const char* stage)
++        {
++            if (!shader)
++                return;
++            if (!shader->name || !shader->prog.loadDef.program)
++                throw std::runtime_error(std::format("WaW {} program {} has no bytecode", stage, Name(shader)));
++            const auto path = std::format("shader_bin/{}_{}.cso", stage, shader->name);
++            const auto file = context.OpenAssetFile(path);
++            if (!file)
++                throw std::runtime_error("could not write " + path);
++            file->write(reinterpret_cast<const char*>(shader->prog.loadDef.program), shader->prog.loadDef.programSize * sizeof(unsigned int));
++        }
++
++        inline nlohmann::json Pass(AssetDumpingContext& context, const MaterialPass& pass)
++        {
++            nlohmann::json out = {{"pixelShader", Name(pass.pixelShader)},
++                                  {"vertexShader", Name(pass.vertexShader)},
++                                  {"pixelProgram", Program(pass.pixelShader)},
++                                  {"vertexProgram", Program(pass.vertexShader)},
++                                  {"vertexDecl", VertexDecl(pass.vertexDecl)},
++                                  {"perPrimArgCount", pass.perPrimArgCount},
++                                  {"perObjArgCount", pass.perObjArgCount},
++                                  {"stableArgCount", pass.stableArgCount},
++                                  {"customSamplerFlags", pass.customSamplerFlags},
++                                  {"args", nlohmann::json::array()}};
++            const unsigned count = pass.perPrimArgCount + pass.perObjArgCount + pass.stableArgCount;
++            if (count && !pass.args)
++                throw std::runtime_error(std::format("WaW pass has {} arguments and no argument array", count));
++            for (unsigned a = 0; a < count; ++a)
++                out["args"].push_back(Argument(pass, a));
++            WriteProgram(context, pass.pixelShader, "ps");
++            WriteProgram(context, pass.vertexShader, "vs");
++            return out;
++        }
++
++        inline nlohmann::json Technique(AssetDumpingContext& context, const MaterialTechnique* technique)
++        {
++            if (!technique)
++                return nlohmann::json::object();
++            nlohmann::json out = {{"name", technique->name ? technique->name : ""},
++                                  {"flags", technique->flags},
++                                  {"passCount", technique->passCount},
++                                  {"passes", nlohmann::json::array()}};
++            for (unsigned p = 0; p < technique->passCount; ++p)
++                out["passes"].push_back(Pass(context, technique->passArray[p]));
++            return out;
++        }
++    } // namespace source_techset
++
++    inline void DumpSourceTechniqueSet(AssetDumpingContext& context, const MaterialTechniqueSet* set)
++    {
++        // a leading comma names a set another zone owns: that zone's dump holds it
++        if (!set || !set->name || set->name[0] == ',')
++            return;
++        nlohmann::json sourceSet = {{"_version", source_techset::VERSION},
++                                    {"name", set->name},
++                                    {"worldVertFormat", static_cast<unsigned>(set->worldVertFormat)},
++                                    {"techniques", nlohmann::json::array()}};
++        for (const auto* technique : set->techniques)
++            sourceSet["techniques"].push_back(source_techset::Technique(context, technique));
++        const auto path = std::string("waw_techniquesets/") + set->name + ".json";
++        const auto sourceFile = context.OpenAssetFile(path);
++        if (!sourceFile)
++            throw std::runtime_error("could not write " + path);
++        *sourceFile << sourceSet.dump(2);
++    }
++} // namespace T4
 diff --git a/src/ObjWriting/Game/T4/ObjWriterT4.cpp b/src/ObjWriting/Game/T4/ObjWriterT4.cpp
 index de5cd741..fe2a3429 100644
 --- a/src/ObjWriting/Game/T4/ObjWriterT4.cpp

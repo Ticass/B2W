@@ -10,6 +10,7 @@
 #include "materials/waw_material_json.h"
 #include "runtime_analysis.h"
 #include "runtime_contracts.h"
+#include "stock_passes.h"
 #include "translate.h"
 
 #include <algorithm>
@@ -261,9 +262,14 @@ namespace w2b::shaders
             auto native = pristine;
             for (const auto& [slot, _] : SLOTS)
             {
-                const auto* source = SourceTechnique(original, sourceName, slot, materials::IsSky(sourceMaterial));
-                if (!Has(native, slot) || !source || source->passes.empty())
+                if (!Has(native, slot))
                     continue;
+                const auto* source = SourceTechnique(original, sourceName, slot, materials::IsSky(sourceMaterial));
+                if (!source || source->passes.empty())
+                {
+                    result["unsupported"].push_back("slot " + std::to_string(slot) + ": the WaW set has no technique for it; the donor's BO2 pass draws");
+                    continue;
+                }
                 auto& target = *native.techniques[static_cast<size_t>(slot)].technique;
                 if (source->passes.size() != 1 || target.passes.size() != 1)
                 {
@@ -571,6 +577,33 @@ namespace w2b::shaders
         return cache.emplace(key, std::move(text)).first->second;
     }
 
+    namespace
+    {
+        // the technique set the material draws with after binding: a rewritten one in `output`, else its donor
+        std::optional<T6TechniqueSet> BoundTechniqueSet(const Output& output, const fs::path& nativeRoot, const std::string& name)
+        {
+            const auto relative = fs::path("techniquesets") / files::FromUtf8(name + ".json");
+            if (const auto rewritten = output.Read(relative))
+                return T6TechniqueSetFromJson(Json::parse(*rewritten));
+            if (IsFile(nativeRoot / relative))
+                return ReadT6TechniqueSet(nativeRoot / relative);
+            return std::nullopt;
+        }
+
+        Json StockPassesJson(const std::vector<StockPass>& passes)
+        {
+            Json out = Json::array();
+            for (const auto& pass : passes)
+                out.push_back(Json{{"slot", pass.slot},
+                                   {"technique", pass.technique},
+                                   {"vertex_shader", pass.vertexShader},
+                                   {"pixel_shader", pass.pixelShader},
+                                   {"stock_vertex", pass.stockVertex},
+                                   {"stock_pixel", pass.stockPixel}});
+            return out;
+        }
+    } // namespace
+
     Json BindMaterial(const materials::WawMaterial& sourceMaterial, materials::T6Material& outputMaterial, const std::vector<fs::path>& roots, Output& output, const fs::path& nativeRoot,
                       const std::optional<std::array<double, 4>>& falloffPlacement, const bool lightShadows, const bool trailGeometry)
     {
@@ -583,6 +616,8 @@ namespace w2b::shaders
         const profile::Scope scope("bind: native probes (lock included)");
         if (const int count = BindNativeProbes(outputMaterial, output, nativeRoot))
             result["native_probe_passes"] = count;
+        if (const auto bound = BoundTechniqueSet(output, nativeRoot, outputMaterial.techniqueSet))
+            result["stock_passes"] = StockPassesJson(StockPasses(*bound));
         return result;
     }
 

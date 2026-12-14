@@ -79,32 +79,57 @@ namespace w2b::shaders
     // the programs the set's passes run: shader_bin/ps_<name>.cso and shader_bin/vs_<name>.cso
     std::set<std::string> ProgramFiles(const T6TechniqueSet& set);
 
+    // the T4 dumper's waw_techniquesets layout this reader takes: version 2 holds every field of the set
+    inline constexpr long long WAW_TECHSET_VERSION = 2;
+
     // a WaW pass argument: a literal, a value, or a code constant's rows
     struct WawPassArg
     {
         long long dest = 0, frequency = 0, type = 0;
         std::optional<long long> value;
-        std::optional<std::vector<double>> literal;
+        std::optional<std::vector<double>> literal; // the exact floats (read from their bit patterns)
         std::optional<long long> index, firstRow, rowCount;
+    };
+
+    // a pass's MaterialVertexDeclaration: sixteen (source, dest) stream routes
+    struct WawVertexDecl
+    {
+        long long streamCount = 0;
+        bool hasOptionalSource = false, isLoaded = false;
+        std::vector<std::pair<long long, long long>> routing;
+    };
+
+    // GfxVertexShaderLoadDef / GfxPixelShaderLoadDef; the bytecode is shader_bin/<stage>_<name>.cso
+    struct WawProgram
+    {
+        std::string name;
+        long long programSize = 0, loadForRenderer = 0; // programSize counts 32-bit tokens
     };
 
     struct WawPass
     {
         std::string pixelShader, vertexShader;
+        std::optional<WawProgram> pixelProgram, vertexProgram;
+        std::optional<WawVertexDecl> vertexDecl;
+        long long perPrimArgCount = 0, perObjArgCount = 0, stableArgCount = 0, customSamplerFlags = 0;
         std::vector<WawPassArg> args;
     };
 
     struct WawTechnique
     {
         std::string name;
+        long long flags = 0;
         std::vector<WawPass> passes;
     };
 
     struct WawTechniqueSet
     {
         std::string name;
+        long long worldVertFormat = 0;
         std::vector<std::optional<WawTechnique>> techniques; // nullopt: the slot is empty
     };
 
+    // throws when the document is not a version 2 dump (an older dump drops fields: extract it again)
+    WawTechniqueSet WawTechniqueSetFromJson(const util::Json& data);
     WawTechniqueSet ReadWawTechniqueSet(const std::filesystem::path& path);
 } // namespace w2b::shaders
