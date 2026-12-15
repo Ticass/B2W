@@ -7,6 +7,7 @@
 // and so does a BO2 program only adapted to WaW data (waw/native_probe_*).
 // The audit lists those passes so no stock shader is used without a report.
 
+#include "core/text.h"
 #include "shaders/techsets.h"
 
 #include <string>
@@ -21,6 +22,10 @@ namespace w2b::shaders
         std::string technique, vertexShader, pixelShader;
         bool stockVertex = false, stockPixel = false;
     };
+
+    // the shader runtime report's form of a pass (its "stock_passes" entries)
+    void to_json(util::Json& out, const StockPass& pass);
+    void from_json(const util::Json& in, StockPass& pass);
 
     // a program the runtime translated from a WaW program
     bool IsTranslatedWawProgram(std::string_view name);

@@ -131,7 +131,7 @@ namespace w2b::pipeline
             Json donorPaths;
             std::optional<std::array<double, 4>> falloff;
             bool lightShadows = true, layered = false;
-            std::set<std::string> native, nativeFallbacks;
+            std::set<std::string> native, nativeFallbacks, sceneQuads;
             std::map<std::string, fs::path> fallbacks;
             std::optional<std::string> specularMap; // every material's, as r_specularMap
         };
@@ -201,6 +201,7 @@ namespace w2b::pipeline
                 for (auto& texture : source->textures)
                     if (texture.semantic == "specularMap")
                         texture.image = *c.specularMap;
+            source->sceneQuad = c.sceneQuads.contains(name);
             const auto& t4 = *source;
             const auto& t4ts = t4.techniqueSet;
             entry.t4Techset = std::optional(t4ts);
@@ -369,6 +370,7 @@ namespace w2b::pipeline
         c.layered = request.layeredVertexData;
         c.fallbacks = request.nativeFallbacks;
         c.rename = request.rename;
+        c.sceneQuads = request.sceneQuads;
         c.specularMap = ScriptSpecularMap(c.projectRoot);
         std::vector<std::string> names(request.names.begin(), request.names.end());
         std::sort(names.begin(), names.end());

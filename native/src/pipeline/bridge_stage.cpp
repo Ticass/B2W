@@ -13,6 +13,7 @@
 #include "core/zip.h"
 #include "materials/t6_material.h"
 #include "core/timeline.h"
+#include "corona_stage.h"
 #include "effects_stage.h"
 #include "impact_table.h"
 #include "unread_assets.h"
@@ -261,6 +262,8 @@ namespace w2b::pipeline
                 Names used; // technique sets
             };
             StagedMaterials StageAllMaterials();
+            Names StageCoronas(const std::vector<world::WawCorona>& coronas, bridge::MaterialOptions options);
+            Names MaterialImages(const Names& materials) const;
             void StageLightmaps(const Names& wawMaterials);
             std::vector<std::string> StageSkyAndImages(Names& used);
             void Tail(TailScripts scripts, std::vector<std::string> images, const Json& hudMaterials, const Names& zoneModels);
@@ -708,8 +711,12 @@ namespace w2b::pipeline
                 weaponMaterials = NameSet((*weaponReport_)["models"]["materials"]);
                 weaponMaterials = Union(weaponMaterials, NameSet((*weaponReport_)["dependencies"].value("material", Json::array())));
             }
+            const auto coronas = ReadCoronas(Sibling(o_.gfx, ".gfx.bin", ".lighting.json"));
+            auto sourceMaterials = Union(names, weaponMaterials);
+            if (!coronas.empty())
+                sourceMaterials.insert(WAW_CORONA_MATERIAL);
             auto* stock = stock_ ? &*stock_ : nullptr;
-            nativeFallbacks_ = bridge::RecoverMaterialSources(report_, Union(names, weaponMaterials), roots_, stock, source_ ? &*source_ : nullptr,
+            nativeFallbacks_ = bridge::RecoverMaterialSources(report_, sourceMaterials, roots_, stock, source_ ? &*source_ : nullptr,
                                                               o_.stockMaterials, o_.bo2);
             if (o_.techsetDump)
                 report_.content["source_impact_materials"] =
@@ -723,16 +730,36 @@ namespace w2b::pipeline
             options.layeredVertexData = layeredVertexData_;
             options.nativeFallbacks = nativeFallbacks_;
             auto used = bridge::StageMaterials(report_, names, roots_, o_.stockMaterials, projectRoot_, o_.techsetDump, options);
-            used = Union(used, effects_.techsets);
-            Names hudImages;
+            used = Union(Union(used, effects_.techsets), StageCoronas(coronas, std::move(options)));
+            const auto engineDrawn = MaterialImages(Union(hud, {CORONA_MATERIAL}));
+            if (!engineDrawn.empty())
+                bridge::WriteImageStreaming(projectRoot_, engineDrawn, true);
+            return {hudList, std::move(used)};
+        }
+
+        // the images of staged materials
+        Names BridgeStage::MaterialImages(const Names& materials) const
+        {
+            Names images;
             for (const auto& material : report_.materials)
-                if (hud.contains(material.name))
+                if (materials.contains(material.name))
                     for (const auto& texture : materials::ReadT6Material(projectRoot_ / files::FromUtf8(material.file)).textures)
                         if (!texture.image.empty())
-                            hudImages.insert(texture.image);
-            if (!hudImages.empty())
-                bridge::WriteImageStreaming(projectRoot_, hudImages, true);
-            return {hudList, std::move(used)};
+                            images.insert(texture.image);
+            return images;
+        }
+
+        // the coronas and WaW's material for them; never BO2's light_corona
+        Names BridgeStage::StageCoronas(const std::vector<world::WawCorona>& coronas, bridge::MaterialOptions options)
+        {
+            report_.content["coronas"] = coronas.size();
+            if (coronas.empty())
+                return {};
+            WriteCoronas(projectRoot_, coronas);
+            options.nativeFallbacks.clear();
+            options.rename = {{WAW_CORONA_MATERIAL, CORONA_MATERIAL}};
+            options.sceneQuads = {WAW_CORONA_MATERIAL};
+            return bridge::StageMaterials(report_, {WAW_CORONA_MATERIAL}, roots_, o_.stockMaterials, projectRoot_, o_.techsetDump, options);
         }
 
         // lightmaps.stage: a shared dual-encoding image for every lightmap page

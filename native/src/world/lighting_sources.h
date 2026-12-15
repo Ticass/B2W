@@ -60,6 +60,8 @@ namespace w2b::world
     // throws when the document is not a version 2 dump (an older dump drops lighting: extract the map again)
     WawLighting WawLightingFromJson(const util::Json& data);
     WawLighting ReadWawLighting(const std::filesystem::path& path);
+    // a corona as the dump writes it
+    void to_json(util::Json& out, const WawCorona& corona);
 
     // one UNSUPPORTED_LIGHTING / BO2_FALLBACK warning per part of the WaW lighting the T6 world does not receive
     std::vector<std::string> LightingGaps(const WawLighting& lighting);

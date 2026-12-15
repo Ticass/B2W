@@ -62,6 +62,8 @@ namespace w2b::pipeline::bridge
         bool lightShadows = true;
         bool layeredVertexData = false;
         std::map<std::string, fs::path> nativeFallbacks;
+        std::map<std::string, std::string> rename; // source material -> staged name
+        Names sceneQuads;                          // WawMaterial::sceneQuad
     };
 
     // stage_materials (timed "Convert materials"); returns the technique sets used

@@ -35,6 +35,7 @@ namespace BSP
         void LoadSkyBox(const BSPData& projInfo, T6::GfxWorld& gfxWorld) const;
         void LoadDynEntData(T6::GfxWorld& gfxWorld) const;
         bool LoadOutdoors(T6::GfxWorld& gfxWorld) const;
+        bool LoadCoronas(T6::GfxWorld& gfxWorld) const;
         void LoadSunData(T6::GfxWorld& gfxWorld) const;
         void LoadWorldBounds(T6::GfxWorld& gfxWorld) const;
 
