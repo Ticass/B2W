@@ -25,6 +25,26 @@ namespace w2b::shaders
         }
     } // namespace
 
+    void to_json(util::Json& out, const StockPass& pass)
+    {
+        out = util::Json{{"slot", pass.slot},
+                         {"technique", pass.technique},
+                         {"vertex_shader", pass.vertexShader},
+                         {"pixel_shader", pass.pixelShader},
+                         {"stock_vertex", pass.stockVertex},
+                         {"stock_pixel", pass.stockPixel}};
+    }
+
+    void from_json(const util::Json& in, StockPass& pass)
+    {
+        pass = StockPass{in.at("slot").get<int>(),
+                         in.at("technique").get<std::string>(),
+                         in.at("vertex_shader").get<std::string>(),
+                         in.at("pixel_shader").get<std::string>(),
+                         in.at("stock_vertex").get<bool>(),
+                         in.at("stock_pixel").get<bool>()};
+    }
+
     bool IsTranslatedWawProgram(const std::string_view name)
     {
         return name.starts_with(TRANSLATED_PREFIX);

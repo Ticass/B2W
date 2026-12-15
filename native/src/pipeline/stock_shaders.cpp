@@ -1,6 +1,7 @@
 #include "stock_shaders.h"
 
 #include "core/files.h"
+#include "shaders/stock_passes.h"
 
 namespace w2b::pipeline
 {
@@ -11,25 +12,37 @@ namespace w2b::pipeline
     {
         const fs::path REPORT = "content_source/shaders/stock_passes.json";
 
-        // the runtime ran on the material: its report carries the pass audit
-        bool Audited(const MaterialRecord& material)
+        // a converted material's pass audit, read once from its shader runtime report
+        struct MaterialAudit
         {
-            return material.shaderRuntime.is_object() && material.shaderRuntime.contains("stock_passes");
-        }
+            std::string material, source, techset;
+            std::optional<std::vector<shaders::StockPass>> stockPasses; // none: the runtime never ran on the material
+            std::vector<std::string> unsupported;
+        };
 
-        Json Entry(const MaterialRecord& material)
+        MaterialAudit ReadAudit(const MaterialRecord& material)
         {
+            MaterialAudit audit{material.name, material.WawName(), material.t6Techset, std::nullopt, {}};
             const auto& runtime = material.shaderRuntime;
-            return Json{{"material", material.name},
-                        {"source", material.WawName()},
-                        {"techset", material.t6Techset},
-                        {"stock_passes", runtime.at("stock_passes")},
-                        {"unsupported", runtime.value("unsupported", Json::array())}};
+            if (!runtime.is_object() || !runtime.contains("stock_passes"))
+                return audit;
+            audit.stockPasses = runtime.at("stock_passes").get<std::vector<shaders::StockPass>>();
+            audit.unsupported = runtime.value("unsupported", std::vector<std::string>());
+            return audit;
         }
 
-        Json UnboundEntry(const MaterialRecord& material)
+        Json Entry(const MaterialAudit& audit)
         {
-            return Json{{"material", material.name}, {"source", material.WawName()}, {"techset", material.t6Techset}};
+            return Json{{"material", audit.material},
+                        {"source", audit.source},
+                        {"techset", audit.techset},
+                        {"stock_passes", *audit.stockPasses},
+                        {"unsupported", audit.unsupported}};
+        }
+
+        Json UnboundEntry(const MaterialAudit& audit)
+        {
+            return Json{{"material", audit.material}, {"source", audit.source}, {"techset", audit.techset}};
         }
     } // namespace
 
@@ -39,18 +52,18 @@ namespace w2b::pipeline
         Json listed = Json::array(), unbound = Json::array();
         for (const auto& material : materials)
         {
-            if (!Audited(material))
+            const auto audit = ReadAudit(material);
+            if (!audit.stockPasses)
             {
-                unbound.push_back(UnboundEntry(material));
+                unbound.push_back(UnboundEntry(audit));
                 ++summary.unbound;
                 continue;
             }
-            const auto passes = static_cast<long long>(material.shaderRuntime.at("stock_passes").size());
-            if (!passes)
+            if (audit.stockPasses->empty())
                 continue;
-            listed.push_back(Entry(material));
+            listed.push_back(Entry(audit));
             ++summary.materials;
-            summary.passes += passes;
+            summary.passes += static_cast<long long>(audit.stockPasses->size());
         }
         files::WriteText(projectRoot / REPORT, util::JsonDumps(Json{{"materials", listed}, {"unbound", unbound}}, 2) + "\n");
         return summary;

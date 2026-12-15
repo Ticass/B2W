@@ -1,6 +1,8 @@
 // The WaW technique set and lighting dumps read every field the T4 dumper
 // writes, the stock BO2 pass audit finds the passes no WaW program replaced,
 // and the lighting the T6 world does not receive is reported.
+#include "core/files.h"
+#include "pipeline/corona_stage.h"
 #include "pipeline/stock_shaders.h"
 #include "shaders/stock_passes.h"
 #include "shaders/techsets.h"
@@ -13,6 +15,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 
 namespace
 {
@@ -164,7 +167,6 @@ TEST_CASE("WaW lighting with nothing the T6 world lacks reports no gap", "[light
 TEST_CASE("every part of the WaW lighting the T6 world does not receive is reported", "[lighting]")
 {
     auto data = LightingJson();
-    data["coronas"].push_back(Json{{"origin", {0, 0, 64}}, {"radius", 32.0}, {"color", {1, 0.5, 0}}, {"intensity", 1.0}});
     data["sunFlare"] = {{"hasValidData", true}, {"spriteMaterial", "sun_sprite"}, {"flareMaterial", "sun_flare"}};
     data["outdoor"]["image"] = "*outdoor";
     data["sun"]["diffuseColorHasBeenSet"] = true;
@@ -173,8 +175,7 @@ TEST_CASE("every part of the WaW lighting the T6 world does not receive is repor
     data["smodelGroundLighting"] = {0xFF808080u, 0};
 
     const auto gaps = w2b::world::LightingGaps(w2b::world::WawLightingFromJson(data));
-    CHECK(gaps.size() == 7);
-    CHECK(HasPrefix(gaps, "UNSUPPORTED_LIGHTING coronas: 1 "));
+    CHECK(gaps.size() == 6);
     CHECK(HasPrefix(gaps, "UNSUPPORTED_LIGHTING sun flare: "));
     CHECK(HasPrefix(gaps, "BO2_FALLBACK image *outdoor -> $outdoor: "));
     CHECK(HasPrefix(gaps, "UNSUPPORTED_LIGHTING sun diffuseColor: "));
@@ -188,4 +189,52 @@ TEST_CASE("a WaW lighting dump before version 2 is refused", "[lighting]")
     auto data = LightingJson();
     data["_version"] = 1;
     CHECK_THROWS_WITH(w2b::world::WawLightingFromJson(data), Catch::Matchers::ContainsSubstring("extract the map again"));
+}
+
+TEST_CASE("WaW coronas are staged with WaW's material for the T6 world", "[lighting]")
+{
+    const auto root = std::filesystem::temp_directory_path() / "w2b_corona_test";
+    std::filesystem::remove_all(root);
+    CHECK(w2b::pipeline::ReadCoronas(root / "absent.lighting.json").empty());
+
+    auto data = LightingJson();
+    const auto corona = Json{{"origin", {0.0, -8.5, 64.0}}, {"radius", 32.0}, {"color", {1.0, 0.5, 0.0}}, {"intensity", 0.75}};
+    data["coronas"].push_back(corona);
+    w2b::files::WriteText(root / "map.lighting.json", data.dump());
+    w2b::pipeline::WriteCoronas(root, w2b::pipeline::ReadCoronas(root / "map.lighting.json"));
+
+    const auto staged = Json::parse(w2b::files::ReadText(root / "BSP/coronas.json"));
+    CHECK(staged["material"] == "waw/light_corona"); // never BO2's light_corona
+    CHECK(staged["coronas"] == Json::array({corona}));
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("the stock pass report lists audited passes and unbound materials", "[techsets]")
+{
+    const auto root = std::filesystem::temp_directory_path() / "w2b_stock_pass_test";
+    std::filesystem::remove_all(root);
+    const w2b::shaders::StockPass pass{5, "lit_sun", "lit_sun", "waw/runtime_cc", true, false};
+    w2b::pipeline::MaterialRecord audited, clean, unbound;
+    audited.name = "mc/stone";
+    audited.t6Techset = "waw/runtime_set";
+    audited.shaderRuntime = Json{{"active", Json::array()}, {"unsupported", Json::array({"no slot 5 program"})}, {"stock_passes", Json::array({pass})}};
+    clean.name = "mc/clean";
+    clean.shaderRuntime = Json{{"stock_passes", Json::array()}};
+    unbound.name = "mc/donor";
+
+    const auto summary = w2b::pipeline::WriteStockShaderReport({audited, clean, unbound}, root);
+    CHECK(summary.materials == 1);
+    CHECK(summary.passes == 1);
+    CHECK(summary.unbound == 1);
+    const auto report = Json::parse(w2b::files::ReadText(root / "content_source/shaders/stock_passes.json"));
+    REQUIRE(report["materials"].size() == 1);
+    const auto& entry = report["materials"][0];
+    CHECK(entry["material"] == "mc/stone");
+    CHECK(entry["unsupported"] == Json::array({"no slot 5 program"}));
+    const auto read = entry["stock_passes"][0].get<w2b::shaders::StockPass>();
+    CHECK(read.slot == 5);
+    CHECK(read.pixelShader == "waw/runtime_cc");
+    CHECK((read.stockVertex && !read.stockPixel));
+    CHECK(report["unbound"] == Json::array({Json{{"material", "mc/donor"}, {"source", "mc/donor"}, {"techset", ""}}}));
+    std::filesystem::remove_all(root);
 }

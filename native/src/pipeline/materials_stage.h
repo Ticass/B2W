@@ -26,6 +26,7 @@ namespace w2b::pipeline
         bool lightShadows = true, layeredVertexData = false;
         std::map<std::string, std::filesystem::path> nativeFallbacks; // material -> BO2 equivalent
         std::map<std::string, std::string> rename;                    // source material -> staged name
+        std::set<std::string> sceneQuads;                             // WawMaterial::sceneQuad
     };
 
     // one material's outcome, in name order

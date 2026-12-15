@@ -394,7 +394,8 @@ namespace w2b::pipeline::bridge
             if (donors.empty())
                 throw StepError("StageError", "no stock T6 material donors found under " + Str(stockMaterials));
             MaterialStageRequest request{{names.begin(), names.end()}, roots, stockMaterials, projectRoot, techsetRoot, "waw_world/", donors,
-                                         options.falloffPlacement, options.lightShadows, options.layeredVertexData, options.nativeFallbacks};
+                                         options.falloffPlacement, options.lightShadows, options.layeredVertexData, options.nativeFallbacks,
+                                         options.rename, {options.sceneQuads.begin(), options.sceneQuads.end()}};
             Names used;
             for (auto& result : pipeline::StageMaterials(request))
             {

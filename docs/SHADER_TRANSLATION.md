@@ -322,13 +322,26 @@ materials the runtime never ran on) and one `BO2_STOCK_SHADER` warning.
 The T4 world dumper's `<map>.lighting.json` is version 2: besides the sun and
 lightmaps it holds the coronas, the sun flare (`sunflare_t`, materials by
 name), the outdoor volume (`outdoorLookupMatrix`, `outdoorImage`) and each
-static model's compiled `groundLighting`. `LightingGaps`
+static model's compiled `groundLighting`.
+
+Coronas are linked. Both engines draw them with the same code (`t4sp.exe`
+`sub_725F40`, `t6zm.exe` `sub_7391B0`): T4 with the material `light_corona`
+(registration table 0x82ADA0), T6 with the world's `coronaMaterial`, and BO2's
+own `light_corona` only without one (0x739267). `StageCoronas` stages
+WaW's material as `waw/light_corona` and the coronas as `BSP/coronas.json`;
+`GfxWorldLinker::LoadCoronas` puts both on the world. T6 draws them into the
+scene target between `TRANS` and `EMISSIVE_FX` (0x731E76), so the material's
+"2d" program is scaled like any scene pass (`WawMaterial::sceneQuad`), unlike a
+HUD material's. One engine difference stays: T6's occlusion query quad has
+half-size 5 (0xC47020), T4's 10, so a partly covered corona fades at slightly
+other angles.
+
+`LightingGaps`
 (`world/lighting_sources.cpp`) turns each part the T6 world does not receive
 into a warning:
 
 | WaW data | Warning | Why it is not linked yet |
 |---|---|---|
-| coronas | `UNSUPPORTED_LIGHTING coronas` | T6 draws them with the world's corona material; T4's corona material is not identified |
 | sun flare | `UNSUPPORTED_LIGHTING sun flare` | `GfxWorldLinker::CleanGfxWorld` clears `sunflare_t`; the sprite and flare materials are not staged |
 | outdoor image | `BO2_FALLBACK image <waw> -> $outdoor` | the linker uses BO2's `$outdoor` over the world bounds |
 | `diffuseColor` set by the map | `UNSUPPORTED_LIGHTING sun diffuseColor` | the T6 sun is formed from `sunColor` only |

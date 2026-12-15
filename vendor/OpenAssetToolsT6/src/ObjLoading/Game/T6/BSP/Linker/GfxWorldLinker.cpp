@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -271,6 +272,31 @@ namespace
             plan = {};
         }
         return plan;
+    }
+
+    // BSP/coronas.json written by waw2bo2 (pipeline/corona_stage.cpp):
+    // { "material": name, "coronas": [ { "origin": [3], "radius", "color": [3], "intensity" } ] }
+    struct StagedCoronas
+    {
+        std::string material;
+        std::vector<GfxLightCorona> coronas;
+    };
+
+    vec3_t Vec3FromJson(const nlohmann::json& in)
+    {
+        return vec3_t{in.at(0).get<float>(), in.at(1).get<float>(), in.at(2).get<float>()};
+    }
+
+    GfxLightCorona CoronaFromJson(const nlohmann::json& in)
+    {
+        return GfxLightCorona{Vec3FromJson(in.at("origin")), in.at("radius").get<float>(), Vec3FromJson(in.at("color")), in.at("intensity").get<float>()};
+    }
+
+    void from_json(const nlohmann::json& in, StagedCoronas& staged)
+    {
+        staged.material = in.at("material").get<std::string>();
+        staged.coronas.clear();
+        std::ranges::transform(in.at("coronas"), std::back_inserter(staged.coronas), CoronaFromJson);
     }
 
     unsigned char ProbeIndex(const ProbePlan& plan, const int index)
@@ -1611,6 +1637,36 @@ namespace BSP
         return true;
     }
 
+    bool GfxWorldLinker::LoadCoronas(GfxWorld& gfxWorld) const
+    {
+        const auto file = m_search_path.Open(GetFileNameForBSPAsset("coronas.json"));
+        if (!file.IsOpen())
+            return true;
+        StagedCoronas staged;
+        try
+        {
+            staged = json::parse(*file.m_stream).get<StagedCoronas>();
+        }
+        catch (const json::exception& e)
+        {
+            con::error("JSON error when parsing coronas.json: {}", e.what());
+            return false;
+        }
+        // without a world material T6 draws coronas with BO2's light_corona (t6zm.exe 0x739271)
+        const auto material = m_context.LoadDependency<AssetMaterial>(staged.material);
+        if (!material)
+        {
+            con::error("Could not load corona material {}", staged.material);
+            return false;
+        }
+        gfxWorld.coronaMaterial = material->Asset();
+        gfxWorld.coronaCount = static_cast<unsigned int>(staged.coronas.size());
+        gfxWorld.coronas = m_memory.Alloc<GfxLightCorona>(staged.coronas.size());
+        std::ranges::copy(staged.coronas, gfxWorld.coronas);
+        con::info("Loaded {} source coronas", gfxWorld.coronaCount);
+        return true;
+    }
+
     GfxWorld* GfxWorldLinker::LinkGfxWorld(const BSPData& bsp) const
     {
         GfxWorld* gfxWorld = m_memory.Alloc<GfxWorld>();
@@ -1665,6 +1721,9 @@ namespace BSP
         LoadWorldBounds(*gfxWorld);
 
         if (!LoadOutdoors(*gfxWorld))
+            return nullptr;
+
+        if (!LoadCoronas(*gfxWorld))
             return nullptr;
 
         // gfx cells depend on surface/smodel count

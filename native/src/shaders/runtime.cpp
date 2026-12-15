@@ -157,7 +157,8 @@ namespace w2b::shaders
         bool OutputScale(const materials::WawMaterial& sourceMaterial, const std::string& sourceName, const int slot)
         {
             const auto parsed = materials::ParseTechnique(sourceName);
-            if (slot < 2 || (parsed.family == materials::Family::other && parsed.unlit == "2d"))
+            const bool hud = parsed.family == materials::Family::other && parsed.unlit == "2d" && !sourceMaterial.sceneQuad;
+            if (slot < 2 || hud)
                 return false;
             return ScalesOutput(SourceState(sourceMaterial, sourceName, slot));
         }
@@ -589,19 +590,6 @@ namespace w2b::shaders
                 return ReadT6TechniqueSet(nativeRoot / relative);
             return std::nullopt;
         }
-
-        Json StockPassesJson(const std::vector<StockPass>& passes)
-        {
-            Json out = Json::array();
-            for (const auto& pass : passes)
-                out.push_back(Json{{"slot", pass.slot},
-                                   {"technique", pass.technique},
-                                   {"vertex_shader", pass.vertexShader},
-                                   {"pixel_shader", pass.pixelShader},
-                                   {"stock_vertex", pass.stockVertex},
-                                   {"stock_pixel", pass.stockPixel}});
-            return out;
-        }
     } // namespace
 
     Json BindMaterial(const materials::WawMaterial& sourceMaterial, materials::T6Material& outputMaterial, const std::vector<fs::path>& roots, Output& output, const fs::path& nativeRoot,
@@ -617,7 +605,7 @@ namespace w2b::shaders
         if (const int count = BindNativeProbes(outputMaterial, output, nativeRoot))
             result["native_probe_passes"] = count;
         if (const auto bound = BoundTechniqueSet(output, nativeRoot, outputMaterial.techniqueSet))
-            result["stock_passes"] = StockPassesJson(StockPasses(*bound));
+            result["stock_passes"] = StockPasses(*bound);
         return result;
     }
 

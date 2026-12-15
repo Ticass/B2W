@@ -53,15 +53,6 @@ namespace w2b::world
 
         using Gap = std::function<std::optional<std::string>(const WawLighting&)>;
 
-        std::optional<std::string> CoronaGap(const WawLighting& lighting)
-        {
-            if (lighting.coronas.empty())
-                return std::nullopt;
-            return std::format("UNSUPPORTED_LIGHTING coronas: {} WaW coronas are not linked; T6 draws coronas with the world's corona material, "
-                               "and the material T4 draws them with is not identified yet",
-                               lighting.coronas.size());
-        }
-
         std::optional<std::string> SunFlareGap(const WawLighting& lighting)
         {
             const auto& flare = lighting.sunFlare;
@@ -117,7 +108,7 @@ namespace w2b::world
 
         const std::vector<Gap>& Gaps()
         {
-            static const std::vector<Gap> gaps{CoronaGap, SunFlareGap, OutdoorGap, DiffuseColorGap, TreeScatterGap, SunColorFromBspGap, GroundLightingGap};
+            static const std::vector<Gap> gaps{SunFlareGap, OutdoorGap, DiffuseColorGap, TreeScatterGap, SunColorFromBspGap, GroundLightingGap};
             return gaps;
         }
     } // namespace
@@ -137,6 +128,11 @@ namespace w2b::world
         lighting.outdoor = OutdoorFromJson(data.at("outdoor"));
         lighting.smodelGroundLighting = data.at("smodelGroundLighting").get<std::vector<std::uint32_t>>();
         return lighting;
+    }
+
+    void to_json(Json& out, const WawCorona& corona)
+    {
+        out = Json{{"origin", corona.origin}, {"radius", corona.radius}, {"color", corona.color}, {"intensity", corona.intensity}};
     }
 
     WawLighting ReadWawLighting(const std::filesystem::path& path)

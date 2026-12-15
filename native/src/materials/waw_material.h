@@ -100,6 +100,8 @@ namespace w2b::materials
         // drawn by the map's sky model: T6 streams a sky's colour and UV whatever the technique (Purple
         // Dimension's clouds are a lit decal material)
         bool skyModel = false;
+        // a "2d" material the renderer draws into the scene, not the HUD (a corona)
+        bool sceneQuad = false;
 
         // the render state of a technique, if the material has one for it
         const WawStateBits* TechniqueState(std::size_t technique) const;

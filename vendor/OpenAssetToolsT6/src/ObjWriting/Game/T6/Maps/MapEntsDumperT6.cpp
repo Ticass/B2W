@@ -398,6 +398,13 @@ namespace
              world.primaryLightCount, grid.sunPrimaryLightIndex, grid.mins[0], grid.mins[1], grid.mins[2], grid.maxs[0], grid.maxs[1], grid.maxs[2],
              grid.rowAxis, grid.colAxis, grid.entryCount, grid.colorCount, grid.coeffCount, grid.offset);
         OUTF("lutMaterial {}\n", world.lutMaterial ? world.lutMaterial->info.name : "<default>");
+        OUTF("coronas {} material {}\n", world.coronaCount, world.coronaMaterial ? world.coronaMaterial->info.name : "<default>");
+        for (unsigned i = 0; i < world.coronaCount; ++i)
+        {
+            const auto& corona = world.coronas[i];
+            OUTF("corona origin {} {} {} radius {} color {} {} {} intensity {}\n", corona.origin.x, corona.origin.y, corona.origin.z, corona.radius,
+                 corona.color.x, corona.color.y, corona.color.z, corona.intensity);
+        }
         {
             const auto& sun = world.sunParse.initWorldSun[0];
             const auto& fog = world.sunParse.initWorldFog[0];
